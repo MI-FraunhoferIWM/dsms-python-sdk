@@ -54,6 +54,7 @@ from dsms.knowledge.ktype import KType  # isort:skip
 from dsms.knowledge.utils import (  # isort:skip
     _inspect_dataframe,
     _make_annotation_schema,
+    _inherited_custom_properties,
     _refresh_kitem,
     _transform_custom_properties_schema,
     print_model,
@@ -413,7 +414,7 @@ class KItem(KItemCompactedModel):
                     Will be transformed into `KItemCustomPropertiesModel`."""
                 )
                 value = _transform_custom_properties_schema(
-                    value, ktype.custom_properties
+                    value, _inherited_custom_properties(ktype)
                 )
             value = KItemCustomPropertiesModel(**value)
         elif not isinstance(value, (KItemCustomPropertiesModel, type(None))):
@@ -533,10 +534,10 @@ class KItem(KItemCompactedModel):
         """
 
         spec: list = []
-        if ktype.custom_properties:  # pylint: disable=no-member
-            for section in ktype.custom_properties.get(
-                "sections", []
-            ):  # pylint: disable=no-member
+        # the fields a KType inherits from its parents belong to its form too
+        form = _inherited_custom_properties(ktype)
+        if form:
+            for section in form.get("sections", []):
                 for inp in section.get("inputs", []):
                     if inp.get("id") == entry.id:
                         spec.append(inp)
@@ -559,6 +560,10 @@ class KItem(KItemCompactedModel):
             # the k-type stores its form as a camelCase dict
             spec = Input.model_validate(spec.pop())
             entry.type = getattr(spec.widget, "value", spec.widget)
+            # the backend links knowledge items with the entry's relation,
+            # falling back to dcterms:hasPart if the entry has none
+            if entry.relation_mapping is None and spec.relation_mapping:
+                entry.relation_mapping = spec.relation_mapping.model_copy()
             default_value = spec.value
             select_options = spec.select_options
             knowledge_type = spec.knowledge_type

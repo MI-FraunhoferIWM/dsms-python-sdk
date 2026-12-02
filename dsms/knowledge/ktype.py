@@ -143,6 +143,12 @@ class KType(BaseModel):
     updated_at: Optional[Union[str, datetime]] = Field(
         None, description="Time and date when the KType was updated."
     )
+    extends: Optional[Union[str, List[str]]] = Field(
+        None,
+        description="""Parent KType ID(s), taken from `spec.extends`.
+        This field is read-only and will not be pushed to the backend.""",
+        exclude=True,
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -157,6 +163,21 @@ class KType(BaseModel):
             )
             if schema_id:
                 data = {**data, "process_schema_id": schema_id}
+        return data
+
+    @model_validator(mode="before")
+    @classmethod
+    def _extends_from_spec(cls, data: Any) -> Any:
+        """The API nests the parent KTypes in the spec."""
+        if isinstance(data, dict) and not data.get("extends"):
+            spec = data.get("spec")
+            extends = (
+                spec.get("extends")
+                if isinstance(spec, dict)
+                else getattr(spec, "extends", None)
+            )
+            if extends:
+                data = {**data, "extends": extends}
         return data
 
     def __hash__(self) -> int:
