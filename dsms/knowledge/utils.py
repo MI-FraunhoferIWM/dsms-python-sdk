@@ -1207,6 +1207,83 @@ def _delete_app_spec(obj: "AppConfig") -> None:
     return response.text
 
 
+def _resolve_extends_id(value: str) -> str:
+    """Plain KType ID of an `extends` value, which may be a spec file path
+    such as `../specimen/specs/k-type.spec.yaml`."""
+    if "/" not in value:
+        return value
+    parts = value.replace("\\", "/").split("/")
+    for i, part in enumerate(parts):
+        if part == "specs" and i > 0:
+            return parts[i - 1]
+    for part in parts:
+        if part and not part.startswith("."):
+            return part
+    return value
+
+
+def _parent_ktypes(ktype: "KType") -> "List[KType]":
+    """The KTypes that `ktype` directly extends, fetched if not cached."""
+    from dsms.knowledge.ktype import KType
+
+    raw = getattr(ktype, "extends", None) or []
+    parents = []
+    for parent_id in [raw] if isinstance(raw, str) else raw:
+        parent_id = _resolve_extends_id(parent_id)
+        parent = Session.ktypes.get(parent_id)
+        if parent is None:
+            try:
+                parent = KType(**_get_ktype_full(Session.dsms, parent_id))
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.warning(
+                    "Could not fetch parent KType `%s` of `%s`; its fields "
+                    "are not inherited: %s",
+                    parent_id,
+                    ktype.id,
+                    exc,
+                )
+                continue
+            Session.ktypes[parent_id] = parent
+        parents.append(parent)
+    return parents
+
+
+def _inherited_custom_properties(
+    ktype: "KType",
+) -> "Optional[Dict[str, Any]]":
+    """The KType's custom properties form including the sections it inherits.
+
+    Same as the form the web UI shows: the sections of all ancestors,
+    nearest first, then the KType's own. A section of a nearer KType
+    replaces one with the same ID further up.
+    """
+    own = ktype.custom_properties
+    own_sections = (own or {}).get("sections") or []
+    taken = {section.get("id") for section in own_sections}
+    seen = {str(ktype.id)}
+    inherited = []
+    base = own
+    level = [ktype]
+    while level:
+        next_level = []
+        for current in level:
+            for parent in _parent_ktypes(current):
+                if str(parent.id) in seen:
+                    continue
+                seen.add(str(parent.id))
+                next_level.append(parent)
+                form = parent.custom_properties or {}
+                for section in form.get("sections") or []:
+                    if section.get("id") not in taken:
+                        taken.add(section.get("id"))
+                        inherited.append(section)
+                        base = base or form
+        level = next_level
+    if not inherited:
+        return own
+    return {**base, "sections": inherited + own_sections}
+
+
 def _transform_custom_properties_schema(
     custom_properties: Any, ktype_custom_properties: Any
 ):

@@ -7,6 +7,15 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- Custom properties of a KItem now include the fields its KType inherits through `spec.extends`, as the web UI does. Before, an inherited knowledge-item field was sent without its relation mapping, so the linked KItems were connected with `dcterms:hasPart` instead of the field's relation (e.g. `obi:OBI_0000293`).
+- `KType.extends` holds the parent KType ID(s) from the spec. It is read-only and not sent when a KType is updated.
+
+---
+
 ## [5.0.0] - 2026-11-25
 
 ### Breaking changes
