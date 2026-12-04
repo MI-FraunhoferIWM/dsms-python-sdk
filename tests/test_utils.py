@@ -480,6 +480,100 @@ def test_update_request_sends_grants_only_when_changed(
     assert "access_properties" not in body
 
 
+@responses.activate
+def test_update_request_sends_emptied_lists(
+    get_mock_kitem_ids, custom_address
+):
+    """A list that was emptied is sent as [], so the backend removes the entries.
+
+    Lists that were and stay empty are not sent.
+    """
+    import json
+    from urllib.parse import urljoin
+
+    from dsms.knowledge.kitem import KItem
+    from dsms.knowledge.utils import _update_kitem
+
+    dsms = _diff_setup(custom_address)
+    stored = {
+        "id": get_mock_kitem_ids[0],
+        "name": "foo",
+        "ktype_id": dsms.ktypes.Organization.value,
+        "annotations": [],
+        "linked_kitems": [],
+        "apps": [],
+        "affiliations": [{"name": "IWM"}],
+        "contacts": [{"name": "Jane", "email": "jane@example.org"}],
+        "external_links": [],
+        "access_properties": {
+            "visibility": "internal",
+            "grants": [OWNER_GRANT],
+        },
+    }
+    url = urljoin(custom_address, f"api/knowledge/kitems/{stored['id']}")
+    responses.add(responses.PUT, url, json={}, status=200)
+    kitem = KItem(
+        id=stored["id"],
+        name="foo",
+        slug="foo-item",
+        ktype_id=dsms.ktypes.Organization,
+        access_properties=stored["access_properties"],
+        affiliations=[],
+        contacts=[],
+    )
+
+    _update_kitem(kitem, stored)
+
+    body = json.loads(responses.calls[-1].request.body)
+    assert body["affiliations"] == []
+    assert body["contacts"] == []
+    assert "external_links" not in body
+
+
+@responses.activate
+def test_update_request_leaves_out_unchanged_lists(
+    get_mock_kitem_ids, custom_address
+):
+    """Lists that weren't emptied keep the previous behaviour."""
+    import json
+    from urllib.parse import urljoin
+
+    from dsms.knowledge.kitem import KItem
+    from dsms.knowledge.utils import _update_kitem
+
+    dsms = _diff_setup(custom_address)
+    stored = {
+        "id": get_mock_kitem_ids[0],
+        "name": "foo",
+        "ktype_id": dsms.ktypes.Organization.value,
+        "annotations": [],
+        "linked_kitems": [],
+        "apps": [],
+        "affiliations": [{"name": "IWM"}],
+        "access_properties": {
+            "visibility": "internal",
+            "grants": [OWNER_GRANT],
+        },
+    }
+    url = urljoin(custom_address, f"api/knowledge/kitems/{stored['id']}")
+    responses.add(responses.PUT, url, json={}, status=200)
+    kitem = KItem(
+        id=stored["id"],
+        name="foo",
+        slug="foo-item",
+        ktype_id=dsms.ktypes.Organization,
+        access_properties=stored["access_properties"],
+        affiliations=[{"name": "IWM"}],
+    )
+
+    _update_kitem(kitem, stored)
+
+    body = json.loads(responses.calls[-1].request.body)
+    assert body["affiliations"] == [{"name": "IWM"}]
+    assert "contacts" not in body
+    assert "external_links" not in body
+
+
 def test_ktype_takes_process_schema_id_from_the_schema():
     """The API sends the process schema without a separate ID field."""
     from dsms.knowledge.ktype import KType

@@ -375,6 +375,15 @@ def _update_kitem(new_kitem: "KItem", old_kitem: "Dict[str, Any]") -> Response:
         exclude_defaults=True,
         mode="json",
     )
+    # exclude_defaults leaves out a list that was emptied, since its default
+    # is [], and the backend would keep the old entries: send it explicitly.
+    for name in ("affiliations", "contacts", "external_links"):
+        if (
+            name not in payload
+            and not getattr(new_kitem, name)
+            and old_kitem.get(name)
+        ):
+            payload[name] = []
     payload.update(
         **differences,
     )

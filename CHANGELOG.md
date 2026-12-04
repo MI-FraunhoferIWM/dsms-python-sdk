@@ -7,6 +7,14 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- Emptying the affiliations, contacts or external links of a KItem now removes them on commit. Before, the empty list was left out of the update request, so the old entries stayed. Removing contacts and affiliations also needs the matching knowledge-service fix (#16).
+
+---
+
 ## [5.0.1] - 2026-12-04
 
 ### Fixed
