@@ -14,8 +14,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `KItem.semantic_schema_data` and `DSMS.get_semantic_schema_data()`: the new names for the semantic schema data of a KItem (one entry per semantic schema of its k-type; not the custom properties).
 - A KItem read from the backend carries its semantic schema data, and a commit deletes an entry that was removed locally and does not resend unchanged entries. This needs the matching knowledge-service change (DSMS 5.1), which returns the entries with every KItem; with older backends the field stays `None` (not loaded) and a commit leaves the stored entries untouched.
 
+### Changed
+
+- `KItem.populate_schema()` (and the `{schema_id: input}` shorthand) sends the OO-LD document. The backend converts it to the form the web UI displays, so the SDK no longer needs to know that form. This needs DSMS 5.1: an older backend stores the document as it is, and the web UI does not show it.
+
 ### Deprecated
 
+- `dsms.knowledge.semantics.schema_to_webform()`: the backend does this conversion. Use `schema_to_oold()`. It will be removed in 6.0.
 - `KItem.schema_data` (attribute and keyword argument) and `DSMS.get_schema_data()`. They still work and emit a `DeprecationWarning`; they will be removed in 6.0.
 
 ---

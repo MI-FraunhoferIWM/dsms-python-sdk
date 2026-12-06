@@ -1,15 +1,14 @@
 """DSMS Semantics Module
 
-Provides :func:`schema_to_webform` — the primary entry point used by
-:meth:`KItem.populate_schema` to convert simplified input dicts into the
-DSMS frontend webform format (``{sections: [{entries: [...]}]}``) via an
-OO-LD schema definition.
+Provides :func:`schema_to_oold`, used by :meth:`KItem.populate_schema` to
+turn simplified input into the OO-LD document of a semantic schema.
 
-Also retains :func:`schema_to_oold` for callers that need the raw OO-LD
-ontology dict produced by the JSONata transform.
+:func:`schema_to_webform` is deprecated: the DSMS backend (5.1 or later)
+converts OO-LD documents to the web UI's form data itself.
 """
 
 import logging
+import warnings
 from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlparse
 
@@ -846,6 +845,13 @@ def schema_to_webform(
             "Install it with: pip install pyyaml"
         ) from exc
 
+    warnings.warn(
+        "schema_to_webform() is deprecated and will be removed in 6.0: the "
+        "DSMS backend converts OO-LD documents to the web UI's form data. "
+        "Use schema_to_oold() and send the OO-LD document.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     raw_url = _to_raw_url(schema_url)
     logger.debug("Fetching OO-LD schema from %s", raw_url)
     resp = requests.get(raw_url, timeout=30)
