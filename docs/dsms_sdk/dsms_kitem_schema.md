@@ -366,6 +366,8 @@ print(RoleMapping.min_access_level(OperationType.DELETE))  # Role.OWNER
 
 `KItemSchemaData` stores the data of one semantic schema attached to a KItem. Each entry maps the id of a semantic schema of the k-type (the `schema_id`, e.g. `characterization/tensile-test/TTO`) to its content (an OO-LD document).
 
+The backend (DSMS 5.1 or later) stores the OO-LD document in the form the web UI displays (`{"sections": [...]}`), so an entry read back from DSMS has that shape. Either shape can be sent.
+
 | Field Name | Description                                     | Type                  | Default        | Property Namespace | Required/Optional |
 |:----------:|:-----------------------------------------------:|:---------------------:|:--------------:|:------------------:|:-----------------:|
 | Schema ID  | Id of the semantic schema in the k-type spec    | string                | Not Applicable | `schema_id`        | Required          |

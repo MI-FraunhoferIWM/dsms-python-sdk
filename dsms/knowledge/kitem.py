@@ -909,7 +909,9 @@ class KItem(KItemCompactedModel):
         pass OO-LD directly.
 
         Call :meth:`DSMS.add` and :meth:`DSMS.commit` afterwards to persist
-        the schema data to the platform.
+        the schema data to the platform. The backend (DSMS 5.1 or later)
+        stores the OO-LD document in the form the web UI displays, so the
+        entry read back later has a different shape than the one sent.
 
         Args:
             schema_id: Schema identifier exactly matching the ``id`` field in
@@ -926,7 +928,7 @@ class KItem(KItemCompactedModel):
                 the k-type has no v2 spec.
             RuntimeError: If the schema cannot be fetched or the transform fails.
         """
-        from dsms.knowledge.semantics import schema_to_webform
+        from dsms.knowledge.semantics import schema_to_oold
 
         ktype_v2 = self.dsms.get_ktype(str(self.ktype_id))
         if not ktype_v2 or not ktype_v2.spec:
@@ -948,9 +950,7 @@ class KItem(KItemCompactedModel):
                 f"'{self.ktype_id}'. Available schema IDs: {valid}"
             )
 
-        oold_doc = schema_to_webform(
-            schema_ref.url, input_data, dsms=self.dsms
-        )
+        oold_doc = schema_to_oold(schema_ref.url, input_data)
 
         new_entry = KItemSchemaData(schema_id=schema_id, content=oold_doc)
 
