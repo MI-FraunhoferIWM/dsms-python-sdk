@@ -32,7 +32,7 @@ The schema contains complex types and references, indicating an advanced usage s
 | Linked KItems     | List of other KItems linked to this KItem                                                               | List[Union[[LinkedKItem](#linkedkitem-fields), "KItem"]]                 | `[ ]` | `linked_kitems`    | Optional          |
 | Contexts          | Context KItems this KItem belongs to                                                                    | List[Union[KItem, KItemCompactedModel]]                                  | `[ ]`    | `contexts`         | Optional          |
 | Access Properties | Role-based access control entries for users and groups                                                  | [KItemAccessProperties](#kitemaccesrproperties-fields)                  | `None`   | `access_properties`| Optional          |
-| Schema Data       | Semantic schema data entries (ontology-class instance data) associated with this KItem                  | List[[KItemSchemaData](#kitemschemeadata-fields)]                        | `None`   | `schema_data`      | Optional          |
+| Semantic Schema Data | Semantic schema data: one entry per semantic schema of the k-type (not the custom properties). `schema_data` is a deprecated alias until 6.0 | List[[KItemSchemaData](#kitemschemeadata-fields)] | `None` | `semantic_schema_data` | Optional |
 | User Groups       | *(Legacy)* User groups with access to this KItem. Prefer `access_properties` for new code.             | List[[UserGroup](#usergroup-fields)]                                   | `[ ]`    | `user_groups`      | Optional          |
 | Authors           | *(Deprecated)* Authorship list. No longer populated by the server; use `access_properties` instead.   | List[Author]                                                            | `[ ]`    | `authors`          | Deprecated        |
 | RDF Exists        | *(Deprecated)* Whether the KItem holds an RDF graph. No longer populated by the server.               | boolean                                                                 | `False`  | `rdf_exists`       | Deprecated        |
@@ -76,8 +76,8 @@ item = KItem(
         "user_access": [{"user_id": "abc-123", "role": 3}],
         "group_access": [{"group_id": "g-456", "role": 1}],
     },
-    schema_data=[
-        {"schema_id": "https://example.org/ontology/MyClass", "content": {"key": "value"}}
+    semantic_schema_data=[
+        {"schema_id": "dataset/generic/DCAT", "content": {"key": "value"}}
     ],
 )
 ```
@@ -364,26 +364,26 @@ print(RoleMapping.min_access_level(OperationType.DELETE))  # Role.OWNER
 
 ## KItemSchemaData Fields
 
-`KItemSchemaData` stores a single semantic schema instance attached to a KItem. Each entry maps an ontology-class IRI (the `schema_id`) to a free-form content dictionary.
+`KItemSchemaData` stores the data of one semantic schema attached to a KItem. Each entry maps the id of a semantic schema of the k-type (the `schema_id`, e.g. `characterization/tensile-test/TTO`) to its content (an OO-LD document).
 
 | Field Name | Description                                     | Type                  | Default        | Property Namespace | Required/Optional |
 |:----------:|:-----------------------------------------------:|:---------------------:|:--------------:|:------------------:|:-----------------:|
-| Schema ID  | Ontology class IRI that identifies the schema   | string                | Not Applicable | `schema_id`        | Required          |
-| Content    | Free-form instance data for that schema         | Dict[string, Any]     | `None`         | `content`          | Optional          |
+| Schema ID  | Id of the semantic schema in the k-type spec    | string                | Not Applicable | `schema_id`        | Required          |
+| Content    | Data for that schema (OO-LD document)           | Dict[string, Any]     | `None`         | `content`          | Optional          |
 
 ### Example Usage
 ```python
-item.schema_data = [
+item.semantic_schema_data = [
     {
-        "schema_id": "https://example.org/ontology/TensileTest",
+        "schema_id": "characterization/tensile-test/TTO",
         "content": {"strain_rate": 0.001, "temperature_K": 293},
     }
 ]
 
 # Access by schema ID
 from dsms.knowledge.properties.schema_data import KItemSchemaDataList
-entries = KItemSchemaDataList(item.schema_data)
-test_entry = entries.by_schema_id["https://example.org/ontology/TensileTest"]
+entries = KItemSchemaDataList(item.semantic_schema_data)
+test_entry = entries.by_schema_id["characterization/tensile-test/TTO"]
 ```
 
 ## KItemCustomPropertiesModel

@@ -532,14 +532,16 @@ class DSMS:
         _remove_group_from_group(self, parent_id, child_id)
         self._user_groups = None
 
-    def get_schema_data(self, kitem_id: str) -> "List[KItemSchemaData]":
-        """Fetch all schema-data entries for a KItem from the remote backend.
+    def get_semantic_schema_data(
+        self, kitem_id: str
+    ) -> "List[KItemSchemaData]":
+        """Fetch the semantic schema data of a KItem from the remote backend.
 
         Args:
             kitem_id: The unique identifier of the KItem.
 
         Returns:
-            List of KItemSchemaData entries.
+            List of KItemSchemaData entries, one per semantic schema.
         """
         from dsms.knowledge.properties.schema_data import KItemSchemaData
 
@@ -547,6 +549,16 @@ class DSMS:
             KItemSchemaData(**entry)
             for entry in _get_schema_data(self, kitem_id)
         ]
+
+    def get_schema_data(self, kitem_id: str) -> "List[KItemSchemaData]":
+        """Deprecated alias of :meth:`get_semantic_schema_data` (until 6.0)."""
+        warnings.warn(
+            "`get_schema_data` is deprecated and will be removed in DSMS SDK "
+            "6.0. Use `get_semantic_schema_data` instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.get_semantic_schema_data(kitem_id)
 
     # ------------------------------------------------------------------
     # KType helpers

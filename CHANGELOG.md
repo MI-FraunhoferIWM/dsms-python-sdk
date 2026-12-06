@@ -7,6 +7,19 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- `KItem.semantic_schema_data` and `DSMS.get_semantic_schema_data()`: the new names for the semantic schema data of a KItem (one entry per semantic schema of its k-type; not the custom properties).
+- A KItem read from the backend carries its semantic schema data, and a commit deletes an entry that was removed locally and does not resend unchanged entries. This needs the matching knowledge-service change (DSMS 5.1), which returns the entries with every KItem; with older backends the field stays `None` (not loaded) and a commit leaves the stored entries untouched.
+
+### Deprecated
+
+- `KItem.schema_data` (attribute and keyword argument) and `DSMS.get_schema_data()`. They still work and emit a `DeprecationWarning`; they will be removed in 6.0.
+
+---
+
 ## [5.0.2] - 2026-12-04
 
 ### Fixed
