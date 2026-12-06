@@ -81,6 +81,12 @@ logger.addHandler(handler)
 logger.propagate = False
 
 
+_SCHEMA_DATA_DEPRECATION = (
+    "`schema_data` is deprecated and will be removed in DSMS SDK 6.0. "
+    "Use `semantic_schema_data` instead."
+)
+
+
 class KItem(KItemCompactedModel):
     """
     Knowledge Item of the DSMS.
@@ -203,9 +209,14 @@ class KItem(KItemCompactedModel):
         )
     )
 
-    schema_data: Optional[List[KItemSchemaData]] = Field(
+    semantic_schema_data: Optional[List[KItemSchemaData]] = Field(
         None,
-        description="Semantic schema data entries associated with this KItem.",
+        description=(
+            "Semantic schema data of the KItem: one entry per semantic schema "
+            "of its k-type (not the custom properties). `schema_data` is "
+            "accepted as a deprecated alias until DSMS SDK 6.0."
+        ),
+        alias=AliasChoices("semantic_schema_data", "schema_data"),
     )
 
     def __init__(self, **kwargs: "Any") -> None:
@@ -217,6 +228,11 @@ class KItem(KItemCompactedModel):
         if not self.dsms:
             raise ValueError(
                 "DSMS instance not set. Please call DSMS() before initializing a KItem."
+            )
+
+        if "schema_data" in kwargs:
+            warnings.warn(
+                _SCHEMA_DATA_DEPRECATION, DeprecationWarning, stacklevel=2
             )
 
         # initialize the kitem
@@ -239,6 +255,21 @@ class KItem(KItemCompactedModel):
 
     def __hash__(self) -> int:
         return hash(str(self))
+
+    @property
+    def schema_data(self) -> "Optional[List[KItemSchemaData]]":
+        """Deprecated alias of :attr:`semantic_schema_data` (until 6.0)."""
+        warnings.warn(
+            _SCHEMA_DATA_DEPRECATION, DeprecationWarning, stacklevel=2
+        )
+        return self.semantic_schema_data
+
+    @schema_data.setter
+    def schema_data(self, value: "Optional[List[KItemSchemaData]]") -> None:
+        warnings.warn(
+            _SCHEMA_DATA_DEPRECATION, DeprecationWarning, stacklevel=2
+        )
+        self.semantic_schema_data = value
 
     @field_validator("annotations", mode="before")
     @classmethod
@@ -436,7 +467,7 @@ class KItem(KItemCompactedModel):
                     cls.validate_custom_property_entry(entry, ktype)
         return value
 
-    @field_validator("schema_data", mode="before")
+    @field_validator("semantic_schema_data", mode="before")
     @classmethod
     def _coerce_schema_data(
         cls,
@@ -455,16 +486,16 @@ class KItem(KItemCompactedModel):
         """Immediately resolve any ``{schema_id: simplified_input}`` shorthands.
 
         After all field validators have run, the DSMS session is available via
-        :attr:`dsms`.  Any ``schema_data`` entry whose content carries the
+        :attr:`dsms`.  Any ``semantic_schema_data`` entry whose content carries the
         ``__simplified__`` sentinel is transformed to OO-LD here, so that
-        ``schema_data`` always contains valid OO-LD by the time the caller
+        ``semantic_schema_data`` always contains valid OO-LD by the time the caller
         receives the constructed object.
         """
-        if not self.schema_data:
+        if not self.semantic_schema_data:
             return self
         pending = [
             (entry.schema_id, entry.content["__simplified__"])
-            for entry in self.schema_data
+            for entry in self.semantic_schema_data
             if isinstance(entry.content, dict)
             and "__simplified__" in entry.content
         ]
@@ -868,7 +899,7 @@ class KItem(KItemCompactedModel):
         Looks up *schema_id* in the k-type spec's ``resolved_semantic_schemas``
         list, fetches the schema's ``transform.simplified.jsonata`` file (if it
         exists), applies the transform to *input_data* to produce an OO-LD
-        document, and stores the result in :attr:`schema_data`.
+        document, and stores the result in :attr:`semantic_schema_data`.
 
         For schemas **with** a ``transform.simplified.jsonata``, pass the
         schema's simplified input format in *input_data* (e.g. ``test_name``,
@@ -923,15 +954,15 @@ class KItem(KItemCompactedModel):
 
         new_entry = KItemSchemaData(schema_id=schema_id, content=oold_doc)
 
-        if self.schema_data is None:
-            self.schema_data = [new_entry]
+        if self.semantic_schema_data is None:
+            self.semantic_schema_data = [new_entry]
         else:
-            updated = list(self.schema_data)
+            updated = list(self.semantic_schema_data)
             existing_ids = [sd.schema_id for sd in updated]
             if schema_id in existing_ids:
                 updated[existing_ids.index(schema_id)] = new_entry
             else:
                 updated.append(new_entry)
-            self.schema_data = updated
+            self.semantic_schema_data = updated
 
         return self

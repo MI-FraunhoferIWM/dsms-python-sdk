@@ -368,7 +368,7 @@ def _update_kitem(new_kitem: "KItem", old_kitem: "Dict[str, Any]") -> Response:
             "dataframe",
             "access_url",
             "contexts",
-            "schema_data",
+            "semantic_schema_data",
             # decided by _get_kitems_diffs: grants only when they changed
             "access_properties",
         },
@@ -739,7 +739,7 @@ def _commit(buffers: "Buffers") -> None:
                 _delete_dataframe(obj.id)
             _update_kitem(obj, old_kitem)
             _update_attachments(obj, old_kitem)
-            if obj.schema_data is not None:
+            if obj.semantic_schema_data is not None:
                 _update_schema_data(obj, old_kitem)
             if obj.avatar.file or obj.avatar.encode_qr:
                 _commit_avatar(obj)
@@ -1823,7 +1823,11 @@ def get_user_by_id(dsms: "DSMS", user_id: str) -> "User":
 
 
 def _get_schema_data(dsms: "DSMS", kitem_id: str) -> List[Dict[str, Any]]:
-    """Fetch all schema-data entries for a KItem from the remote backend."""
+    """Fetch all semantic schema data entries for a KItem from the backend.
+
+    Uses the `schema-data` routes, which every DSMS 5.x backend offers (5.1
+    adds `semantic-schema-data` and keeps `schema-data` until 6.0).
+    """
     response = _perform_request(
         dsms, f"api/knowledge/kitems/{kitem_id}/schema-data", "get"
     )
@@ -1868,12 +1872,22 @@ def _delete_schema_data(dsms: "DSMS", kitem_id: str, schema_id: str) -> None:
 
 
 def _update_schema_data(kitem: "KItem", old_kitem: Dict[str, Any]) -> None:
-    """Sync schema_data changes between local KItem state and the backend."""
+    """Sync semantic schema data between the local KItem and the backend.
+
+    *old_kitem* is the backend's KItem payload. DSMS 5.1 returns the entries
+    as `semantic_schema_data`; older backends return none.
+    """
     old_entries = {
         e["schema_id"]: e.get("content")
-        for e in old_kitem.get("schema_data", [])
+        for e in (
+            old_kitem.get("semantic_schema_data")
+            or old_kitem.get("schema_data")
+            or []
+        )
     }
-    new_entries = {e.schema_id: e.content for e in (kitem.schema_data or [])}
+    new_entries = {
+        e.schema_id: e.content for e in (kitem.semantic_schema_data or [])
+    }
 
     for schema_id, content in new_entries.items():
         if schema_id not in old_entries or old_entries[schema_id] != content:
