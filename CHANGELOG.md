@@ -7,7 +7,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased]
+## [5.1.0] - 2026-12-06
+
+For DSMS 5.1. The semantic schema data and `populate_schema()` need a DSMS 5.1 backend; see below.
 
 ### Added
 
