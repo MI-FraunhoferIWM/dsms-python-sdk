@@ -336,6 +336,13 @@ def _create_new_kitem(kitem: "KItem") -> "Dict[str, Any]":
         access = kitem.access_properties.model_dump(mode="json")
         payload["visibility"] = access.pop("visibility", "restricted")
         payload["access_properties"] = access
+    if kitem.dsms.config.uses_service_account:
+        warnings.warn(
+            "This DSMS client is authenticated with a service account "
+            "(client ID and secret), so the service account will own the new "
+            f"KItem `{kitem.name}`, not a person. Pass a user's token or "
+            "user name and password to create KItems in a person's name."
+        )
     logger.debug("Create new KItem with payload: %s", payload)
     response = _perform_request(
         kitem.dsms, "api/knowledge/kitems", "post", json=payload

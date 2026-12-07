@@ -5,7 +5,7 @@ import logging
 import urllib
 import warnings
 from enum import Enum
-from typing import Callable, Optional, Set, Union
+from typing import Any, Callable, List, Optional, Set, Union
 
 import requests
 
@@ -50,8 +50,23 @@ class BaseConfiguration(BaseSettings):
     model_config = ConfigDict(use_enum_values=True)
 
 
+_CREDENTIALS = ("client_id", "client_secret", "username", "password")
+
+
 class Configuration(BaseConfiguration):
     """General config for DSMS-SDK"""
+
+    def __init__(self, **values: Any) -> None:
+        # A token passed explicitly wins over credentials that come from the
+        # environment, e.g. the KEYCLOAK_CLIENT_ID/SECRET of the service
+        # account of a DSMS service. Otherwise a script or app that passes a
+        # user's token would act as the service account.
+        if values.get("token") is not None:
+            for name in _CREDENTIALS:
+                keys = _input_keys(type(self), name)
+                if not any(key in values for key in keys):
+                    values[keys[0]] = None
+        super().__init__(**values)
 
     host_url: AnyUrl = Field(
         ..., description="Url of the DSMS instance to connect."
@@ -351,7 +366,17 @@ class Configuration(BaseConfiguration):
             or (self.username and self.password)
         )
 
-    model_config = SettingsConfigDict(env_prefix="DSMS_")
+    @property
+    def uses_service_account(self) -> bool:
+        """Whether the client authenticates with a Keycloak service account
+        (client ID and secret) rather than as a person."""
+        return bool(self.client_id and self.client_secret)
+
+    # Fields with environment aliases (e.g. `client_id`, read from
+    # DSMS_CLIENT_ID or KEYCLOAK_CLIENT_ID) can also be passed by name.
+    model_config = SettingsConfigDict(
+        env_prefix="DSMS_", populate_by_name=True
+    )
 
 
 def _as_bearer(token: "Union[str, SecretStr]") -> SecretStr:
@@ -361,3 +386,11 @@ def _as_bearer(token: "Union[str, SecretStr]") -> SecretStr:
     if "Bearer " not in token:
         token = f"Bearer {token}"
     return SecretStr(token)
+
+
+def _input_keys(model: type, name: str) -> List[str]:
+    """Keys under which a field can be passed: its aliases and its name."""
+    alias = model.model_fields[name].validation_alias
+    if isinstance(alias, AliasChoices):
+        return [str(choice) for choice in alias.choices] + [name]
+    return [str(alias), name] if alias else [name]

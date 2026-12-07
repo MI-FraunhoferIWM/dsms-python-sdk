@@ -12,11 +12,16 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Several `DSMS` clients in one process no longer share their state. Before, all clients shared one session: `dsms[id]` could return a KItem that another client had loaded, without a permission check, and lazy loads (attachments, data frames, linked KItems, apps, avatars) and commits used the client created last, so in a service with one client per user token a request could run with another user's token. Now each client has its own session, and SDK objects keep using the client they were loaded with.
+- A token passed to `DSMS(token=...)` or `Configuration(token=...)` now wins over credentials from the environment. Before, service account credentials from the environment always took precedence, including `KEYCLOAK_CLIENT_ID`/`KEYCLOAK_CLIENT_SECRET`, which the DSMS services set for their own service account. A script or app that passed a user's token in such an environment acted as the service account, and the KItems it created were owned by the service account. Credentials passed as arguments together with a token keep their priority over the token.
+- `DSMS(client_id=..., client_secret=..., realm=...)` works. Before, these fields could only be passed under their environment names (e.g. `DSMS_CLIENT_ID=...`), and their field names failed with "Extra inputs are not permitted".
+- The docs example for logging in with user name and password used `host=` instead of `host_url=`.
 
 ### Added
 
 - `KItem(..., dsms=client)` and `AppConfig(..., dsms=client)` to create an object for a given client.
 - `DSMS.set_token()`: use a new access token, for example when the token copied from the web UI has expired. Objects loaded with the client use it right away, so there is no need to create a new client and load them again. Objects keep the client they were loaded with, so a new client would not help them.
+- A warning when a KItem is created with a client that is authenticated with a service account, since the service account will own the KItem.
+- `Configuration.uses_service_account`.
 
 ### Changed
 
