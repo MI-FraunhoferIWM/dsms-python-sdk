@@ -13,6 +13,10 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Several `DSMS` clients in one process no longer share their state. Before, all clients shared one session: `dsms[id]` could return a KItem that another client had loaded, without a permission check, and lazy loads (attachments, data frames, linked KItems, apps, avatars) and commits used the client created last, so in a service with one client per user token a request could run with another user's token. Now each client has its own session, and SDK objects keep using the client they were loaded with.
 
+- KItems whose custom properties do not fit the current form of their KType load again. Before, a KItem with e.g. a select value that is no longer an option could not be loaded at all with strict validation, the default, so it could not be read or repaired with the SDK. Now such a property is kept as stored in DSMS and causes a warning; values you set in the SDK are still checked.
+- Changing one custom property, e.g. `kitem.custom_properties.Width = 1`, is checked against the form of the KType, as when the KItem is created. Before, only creating a KItem or replacing all its custom properties was checked, and any value could be set this way. An invalid value raises a `ValueError` and the previous value is kept.
+- KItems and KTypes that use a widget type this SDK version does not know, e.g. one added to DSMS later, load and can be created. Before, they failed to load. The values of such custom properties are not checked, which causes a warning.
+
 ### Added
 
 - `KItem(..., dsms=client)` and `AppConfig(..., dsms=client)` to create an object for a given client.
@@ -27,6 +31,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Deprecated
 
+- `strict_validation` (`DSMS_STRICT_VALIDATION`). It was needed to load KItems whose custom properties no longer fit their form, which now works without it. Setting it to `False` still skips the checks of custom properties when you create a KItem, warns, and will be removed in 6.0. Turning it off also no longer warns for every custom property.
 - Class-level access to `Session.dsms`, `Session.kitems`, `Session.ktypes` and `Session.buffers`. It refers to the active client and emits a `DeprecationWarning`. Use `dsms.session` of your client.
 
 ### Removed

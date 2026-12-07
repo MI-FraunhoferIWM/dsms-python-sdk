@@ -8,9 +8,20 @@ import re
 import string
 import time
 import warnings
+from contextlib import contextmanager
+from contextvars import ContextVar
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Dict,
+    Iterator,
+    List,
+    Literal,
+    Optional,
+    Union,
+)
 from uuid import UUID
 
 import oyaml as yaml
@@ -39,6 +50,27 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 logger.addHandler(handler)
 logger.propagate = False
+
+# Set while KItems are built from data stored in DSMS. Their custom
+# properties may not fit a form that changed since, and must load anyway.
+_from_backend: "ContextVar[bool]" = ContextVar(
+    "dsms_from_backend", default=False
+)
+
+
+@contextmanager
+def _loading_from_backend() -> "Iterator[None]":
+    """Mark KItems built inside the block as data stored in DSMS."""
+    token = _from_backend.set(True)
+    try:
+        yield
+    finally:
+        _from_backend.reset(token)
+
+
+def _is_loading_from_backend() -> bool:
+    return _from_backend.get()
+
 
 FIELDTYPE_TO_XSD = {
     "Text": "string",
@@ -265,8 +297,6 @@ def _get_kitem_list(
     name: Optional[str] = None,
 ) -> "KItemListModel":
     """Get all available KItems from the remote backend."""
-    from dsms.knowledge.kitem import KItem  # isort:skip
-
     params = {"user_id": user_id, "limit": limit, "offset": offset}
     if name is not None:
         params["name"] = name
@@ -282,7 +312,7 @@ def _get_kitem_list(
         )
     payload = response.json()
     kitems = {
-        "kitems": [KItem(**kitem) for kitem in payload["kitems"]],
+        "kitems": [_kitem_from_backend(kitem) for kitem in payload["kitems"]],
         "total_count": payload["total_count"],
     }
     return KItemListModel(**kitems)
@@ -302,8 +332,6 @@ def _get_kitem(
     dsms: "DSMS", uuid: Union[str, UUID], as_json=False, raise_error=True
 ) -> "Optional[Union[Dict[str, Any], KItem]]":
     """Get the KItem for a instance with a certain ID from remote backend"""
-    from dsms import KItem
-
     kitem = None
 
     response = _perform_request(dsms, f"api/knowledge/kitems/{uuid}", "get")
@@ -320,8 +348,16 @@ def _get_kitem(
         if as_json:
             kitem = payload
         else:
-            kitem = KItem(**payload)
+            kitem = _kitem_from_backend(payload)
     return kitem
+
+
+def _kitem_from_backend(payload: "Dict[str, Any]") -> "KItem":
+    """KItem from data stored in DSMS"""
+    from dsms import KItem
+
+    with _loading_from_backend():
+        return KItem(**payload)
 
 
 def _create_new_kitem(kitem: "KItem") -> "Dict[str, Any]":
@@ -835,15 +871,16 @@ def _refresh_kitem(kitem: "KItem") -> None:
     # because the pydantic aliases are only regarded during the model instanciation, not
     # during attribute-assignment.
     refreshed = _get_kitem(kitem.dsms, kitem.id, as_json=True)
-    validated = kitem.model_validate(refreshed)
-    for key, value in validated:
-        logger.debug(
-            "Set updated property `%s` for KType with id `%s` after commiting: %s",
-            key,
-            kitem.id,
-            value,
-        )
-        setattr(kitem, key, value)
+    with _loading_from_backend():
+        validated = kitem.model_validate(refreshed)
+        for key, value in validated:
+            logger.debug(
+                "Set updated property `%s` for KType with id `%s` after commiting: %s",
+                key,
+                kitem.id,
+                value,
+            )
+            setattr(kitem, key, value)
     dataframe = _inspect_dataframe(kitem.dsms, kitem.id)
     if dataframe:
         kitem.dataframe = [{"id": kitem.id, **column} for column in dataframe]
@@ -988,7 +1025,7 @@ def _search(
     visibility: Optional[Literal["restricted", "internal", "public"]] = None,
 ) -> "List[SearchResult]":
     """Search for KItems in the remote backend"""
-    from dsms import KItem, KItemCompactedModel
+    from dsms import KItemCompactedModel
 
     if not isinstance(ktypes, list):
         ktypes = [ktypes]
@@ -1031,7 +1068,7 @@ def _search(
                 "kitem": (
                     KItemCompactedModel(**item.get("kitem"))
                     if compact
-                    else KItem(**item.get("kitem"))
+                    else _kitem_from_backend(item.get("kitem"))
                 ),
                 "fuzzy": item.get("fuzzy"),
             }
