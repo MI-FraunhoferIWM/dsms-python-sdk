@@ -40,10 +40,13 @@ This section describes the configuration properties for the DSMS Python SDK.
 
 When multiple authentication methods are provided:
 
-* Service account credentials (`client_id` + `client_secret`) always take precedence over user credentials (`username` + `password`)
-* If any authentication credentials are provided alongside a token, the original `token` value will be overwritten with a new token obtained during the authentication process
+* A `token` passed as an argument wins over credentials from environment variables or an env file. The SDK reads service account credentials from `DSMS_CLIENT_ID`/`DSMS_CLIENT_SECRET` and also from `KEYCLOAK_CLIENT_ID`/`KEYCLOAK_CLIENT_SECRET`, which the DSMS services set for their own service account. Without this rule, a script or app that passes a user's token inside such an environment would act as the service account.
+* Otherwise, service account credentials (`client_id` + `client_secret`) take precedence over user credentials (`username` + `password`)
+* If credentials are provided alongside a token, the `token` value will be overwritten with a new token obtained during the authentication process
 
-Summary: Service account → User credentials → Direct token (in order of priority)
+Summary: Token passed as argument → Service account → User credentials → Token from the environment (in order of priority)
+
+KItems created with a service account are owned by the service account, not by a person. The SDK warns when it creates a KItem this way.
 
 ```
 
