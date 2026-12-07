@@ -55,6 +55,7 @@ from dsms.knowledge.utils import (  # isort:skip
     _inspect_dataframe,
     _make_annotation_schema,
     _inherited_custom_properties,
+    _is_loading_from_backend,
     _refresh_kitem,
     _transform_custom_properties_schema,
     print_model,
@@ -471,7 +472,24 @@ class KItem(KItemCompactedModel):
             for section in value.sections:
                 for entry in section.entries:
                     entry.kitem_id = kitem_id
-                    cls.validate_custom_property_entry(entry, ktype)
+                    # no check per value while the whole form is checked
+                    # pylint: disable-next=protected-access
+                    entry._check_against(None)
+                    try:
+                        cls.validate_custom_property_entry(entry, ktype)
+                    except ValueError as error:
+                        # Values stored in DSMS may not fit a form that
+                        # changed since. Load them anyway; only values that
+                        # are set in the SDK are rejected.
+                        if not _is_loading_from_backend():
+                            raise
+                        warnings.warn(
+                            f"Custom property `{entry.label}` of KItem "
+                            f"`{kitem_id}` does not fit the form of its KType "
+                            f"and is kept as stored in DSMS: {error}"
+                        )
+                    # pylint: disable-next=protected-access
+                    entry._check_against(ktype)
         return value
 
     @field_validator("semantic_schema_data", mode="before")
@@ -686,14 +704,11 @@ class KItem(KItemCompactedModel):
             elif entry.type == Widget.ARRAY_GROUP.value:
                 # rows of sub-entries
                 dtype = (list, dict)
-            elif active_dsms().config.strict_validation:
-                raise ValueError(
-                    f"Widget type is not mapped to a data type: {entry.type}"
-                )
             else:
-                logger.warning(
-                    "Unknown widget type `%s`; its value isn't validated.",
-                    entry.type,
+                # e.g. a widget added to DSMS after this SDK version
+                warnings.warn(
+                    f"Unknown widget type `{entry.type}` of custom property "
+                    f"`{entry.label}`; its value is not checked."
                 )
 
             logger.debug("Guessed data type: %s", dtype)
@@ -765,7 +780,10 @@ class KItem(KItemCompactedModel):
 
             # check if value is of correct type
             error_message = "Value of type {} is invalid."
-            if is_list is True:
+            if dtype is None:
+                # unknown widget, already warned about above
+                pass
+            elif is_list is True:
                 error_message += f"""
                 Widget of type ´{entry.type}` is requiring a value of type:
                 `List[{dtype}]`.
@@ -844,12 +862,6 @@ class KItem(KItemCompactedModel):
                     kitems.append(val)
                 if is_updated:
                     entry.value = kitems
-        else:
-            warnings.warn("""
-                Strict validation is disabled.
-                Will not strictly type check the custom properties.
-                This also will take place when values are re-assigned.
-                """)
 
         return entry
 

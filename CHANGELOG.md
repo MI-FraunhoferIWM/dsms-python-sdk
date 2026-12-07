@@ -15,6 +15,9 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A token passed to `DSMS(token=...)` or `Configuration(token=...)` now wins over credentials from the environment. Before, service account credentials from the environment always took precedence, including `KEYCLOAK_CLIENT_ID`/`KEYCLOAK_CLIENT_SECRET`, which the DSMS services set for their own service account. A script or app that passed a user's token in such an environment acted as the service account, and the KItems it created were owned by the service account. Credentials passed as arguments together with a token keep their priority over the token.
 - `DSMS(client_id=..., client_secret=..., realm=...)` works. Before, these fields could only be passed under their environment names (e.g. `DSMS_CLIENT_ID=...`), and their field names failed with "Extra inputs are not permitted".
 - The docs example for logging in with user name and password used `host=` instead of `host_url=`.
+- KItems whose custom properties do not fit the current form of their KType load again. Before, a KItem with e.g. a select value that is no longer an option could not be loaded at all with strict validation, the default, so it could not be read or repaired with the SDK. Now such a property is kept as stored in DSMS and causes a warning; values you set in the SDK are still checked.
+- Changing one custom property, e.g. `kitem.custom_properties.Width = 1`, is checked against the form of the KType, as when the KItem is created. Before, only creating a KItem or replacing all its custom properties was checked, and any value could be set this way. An invalid value raises a `ValueError` and the previous value is kept.
+- KItems and KTypes that use a widget type this SDK version does not know, e.g. one added to DSMS later, load and can be created. Before, they failed to load. The values of such custom properties are not checked, which causes a warning.
 
 ### Added
 
@@ -32,6 +35,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Deprecated
 
+- `strict_validation` (`DSMS_STRICT_VALIDATION`). It was needed to load KItems whose custom properties no longer fit their form, which now works without it. Setting it to `False` still skips the checks of custom properties when you create a KItem, warns, and will be removed in 6.0. Turning it off also no longer warns for every custom property.
 - Class-level access to `Session.dsms`, `Session.kitems`, `Session.ktypes` and `Session.buffers`. It refers to the active client and emits a `DeprecationWarning`. Use `dsms.session` of your client.
 
 ### Removed

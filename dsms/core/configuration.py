@@ -125,9 +125,10 @@ class Configuration(BaseConfiguration):
 
     strict_validation: bool = Field(
         True,
-        description="""Whether the validation of custom properties shall be strict.
-        Disabling this might be helpful when e.g. the schema of a KType has been changed
-        and the custom properties are not compatible anymore and should be updated accordingly.""",
+        description="""Deprecated; will be removed in 6.0. False skips the checks
+        of custom properties against the form of their KType when you create a
+        KItem. These checks no longer stop KItems from loading: a stored custom
+        property that does not fit the form is kept and causes a warning.""",
     )
 
     enable_auto_reauth: bool = Field(
@@ -254,18 +255,20 @@ class Configuration(BaseConfiguration):
     @field_validator("strict_validation")
     def validate_strictness(cls, val: bool) -> bool:
         """
-        Validate the strictness of the custom properties validation.
+        Warn that turning the checks of custom properties off is deprecated.
 
-        If strict validation is disabled, custom properties are not validated
-        against the schema. Instead, the custom properties are allowed to have
-        any value.
-
-        :param val: If True, use strict validation for custom properties.
+        :param val: If True, check custom properties against the forms of
+            their KTypes.
         :return: The validated value.
         """
         if not val:
             warnings.warn(
-                "Strict validation for custom properties is disabled."
+                "strict_validation (DSMS_STRICT_VALIDATION) is deprecated and "
+                "will be removed in 6.0. KItems whose stored custom properties "
+                "do not fit the form of their KType load anyway, with a "
+                "warning, so it is no longer needed for that.",
+                DeprecationWarning,
+                stacklevel=2,
             )
         return val
 
