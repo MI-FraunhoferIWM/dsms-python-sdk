@@ -7,6 +7,34 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- Several `DSMS` clients in one process no longer share their state. Before, all clients shared one session: `dsms[id]` could return a KItem that another client had loaded, without a permission check, and lazy loads (attachments, data frames, linked KItems, apps, avatars) and commits used the client created last, so in a service with one client per user token a request could run with another user's token. Now each client has its own session, and SDK objects keep using the client they were loaded with.
+
+### Added
+
+- `KItem(..., dsms=client)` and `AppConfig(..., dsms=client)` to create an object for a given client.
+- `DSMS.set_token()`: use a new access token, for example when the token copied from the web UI has expired. Objects loaded with the client use it right away, so there is no need to create a new client and load them again. Objects keep the client they were loaded with, so a new client would not help them.
+
+### Changed
+
+- See "The DSMS client" in the SDK docs for how objects belong to clients and for upgrading notes.
+- New objects belong to the client passed as `dsms=`, else to the client whose method creates them, else to the client created last in the current thread or task, else to the client created last in the process. Scripts and notebooks with one client work as before.
+- `dsms.add()` and `dsms.delete()` bind the object to that client, so the commit uses it.
+- When DSMS rejects a token (401) and the client has no credentials to log in again (only a token), the SDK warns and points to `DSMS.set_token()` instead of retrying the request with the same token.
+
+### Deprecated
+
+- Class-level access to `Session.dsms`, `Session.kitems`, `Session.ktypes` and `Session.buffers`. It refers to the active client and emits a `DeprecationWarning`. Use `dsms.session` of your client.
+
+### Removed
+
+- The class attributes `Buffers.added` and `Buffers.deleted`; buffers belong to a client now (`dsms.buffers`).
+
+---
+
 ## [5.1.0] - 2026-12-06
 
 For DSMS 5.1. The semantic schema data and `populate_schema()` need a DSMS 5.1 backend; see below.

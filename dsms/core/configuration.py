@@ -338,22 +338,26 @@ class Configuration(BaseConfiguration):
                 The followings were provided: {provided}""",
             )
 
-        if isinstance(val, str):
-            if "Bearer " not in val:
-                val = SecretStr(f"Bearer {val}")
-            else:
-                val = SecretStr(val)
-        elif isinstance(val, SecretStr):
-            if (
-                "Bearer "
-                not in val.get_secret_value()  # pylint: disable=no-member
-            ):
-                val = SecretStr(
-                    f"Bearer {val.get_secret_value()}"  # pylint: disable=no-member
-                )
-
         # Set the validated token value and return self
-        self.token = val
+        self.token = _as_bearer(val) if val else val
         return self
 
+    @property
+    def can_reauthenticate(self) -> bool:
+        """Whether the SDK can fetch a new token itself, with a service
+        account or with user name and password."""
+        return bool(
+            (self.client_id and self.client_secret)
+            or (self.username and self.password)
+        )
+
     model_config = SettingsConfigDict(env_prefix="DSMS_")
+
+
+def _as_bearer(token: "Union[str, SecretStr]") -> SecretStr:
+    """Token as `Bearer <token>`, also if it was given without the prefix."""
+    if isinstance(token, SecretStr):
+        token = token.get_secret_value()
+    if "Bearer " not in token:
+        token = f"Bearer {token}"
+    return SecretStr(token)

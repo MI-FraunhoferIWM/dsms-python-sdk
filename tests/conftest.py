@@ -249,9 +249,9 @@ def register_mocks(
 
 @pytest.fixture(autouse=True, scope="function")
 def reset_dsms_session():
-    from dsms.core.session import Session
+    from dsms.core.session import _forget_clients
 
-    Session.dsms = None
+    _forget_clients()
 
 
 @pytest.fixture(scope="function")

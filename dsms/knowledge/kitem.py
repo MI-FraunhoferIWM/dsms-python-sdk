@@ -21,7 +21,7 @@ from pydantic import (  # isort:skip
 
 from dsms.core.logging import handler  # isort:skip
 
-from dsms.core.session import Session  # isort:skip
+from dsms.core.session import _activated, active_dsms  # isort:skip
 
 from dsms.knowledge.compacted import (  # isort:skip
     KItemBaseModel,
@@ -219,13 +219,19 @@ class KItem(KItemCompactedModel):
         alias=AliasChoices("semantic_schema_data", "schema_data"),
     )
 
-    def __init__(self, **kwargs: "Any") -> None:
-        """Initialize the KItem"""
+    def __init__(self, dsms: "Optional[DSMS]" = None, **kwargs: "Any") -> None:
+        """Initialize the KItem.
+
+        Args:
+            dsms: client of the KItem. Defaults to the client whose method
+                is running, else to the client created last.
+            **kwargs: fields of the KItem.
+        """
 
         logger.debug("Initialize KItem with model data: %s", kwargs)
 
-        # set dsms instance if not already done
-        if not self.dsms:
+        dsms = dsms or active_dsms(required=False)
+        if not dsms:
             raise ValueError(
                 "DSMS instance not set. Please call DSMS() before initializing a KItem."
             )
@@ -235,8 +241,9 @@ class KItem(KItemCompactedModel):
                 _SCHEMA_DATA_DEPRECATION, DeprecationWarning, stacklevel=2
             )
 
-        # initialize the kitem
-        super().__init__(**kwargs)
+        # initialize the kitem; validators and nested objects use `dsms`
+        with _activated(dsms):
+            super().__init__(**kwargs)
 
         if str(self.id) not in self.dsms.session.kitems:
             self.dsms.session.kitems[str(self.id)] = self
@@ -404,7 +411,7 @@ class KItem(KItemCompactedModel):
             else:
                 dataframe = pd.DataFrame.from_dict(value)
         else:
-            columns = _inspect_dataframe(Session.dsms, kitem_id)
+            columns = _inspect_dataframe(active_dsms(), kitem_id)
             logger.debug("Found columns: %s", columns)
             if columns:
                 dataframe = DataFrameContainer(
@@ -679,7 +686,7 @@ class KItem(KItemCompactedModel):
             elif entry.type == Widget.ARRAY_GROUP.value:
                 # rows of sub-entries
                 dtype = (list, dict)
-            elif Session.dsms.config.strict_validation:
+            elif active_dsms().config.strict_validation:
                 raise ValueError(
                     f"Widget type is not mapped to a data type: {entry.type}"
                 )
@@ -699,7 +706,7 @@ class KItem(KItemCompactedModel):
             entry.value = default_value
 
         # check whether strict validation is enabled
-        if Session.dsms.config.strict_validation:
+        if active_dsms().config.strict_validation:
             # special case for webform select options
             if (
                 entry.type
@@ -859,11 +866,6 @@ class KItem(KItemCompactedModel):
         return serialized
 
     @property
-    def dsms(self) -> "DSMS":
-        """DSMS session getter"""
-        return self.session.dsms
-
-    @property
     def subgraph(self) -> Optional[Graph]:
         """Getter for Subgraph"""
         return _get_subgraph(
@@ -871,15 +873,10 @@ class KItem(KItemCompactedModel):
         )
 
     @property
-    def session(self) -> "Session":
-        """Getter for Session"""
-        return Session
-
-    @property
     def url(self) -> str:
         """URL of the KItem"""
         return urljoin(
-            str(self.session.dsms.config.host_url),
+            str(self.dsms.config.host_url),
             f"knowledge/{self.ktype_id}/{self.slug}",
         )
 

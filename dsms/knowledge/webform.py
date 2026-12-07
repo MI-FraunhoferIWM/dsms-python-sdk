@@ -18,7 +18,7 @@ from pydantic import (  # isort:skip
     AliasChoices,
 )
 
-from dsms.core.session import Session  # isort:skip
+from dsms.core.session import ClientBoundModel, _activated  # isort:skip
 
 from dsms.knowledge.utils import (  # isort:skip
     generate_id,
@@ -388,7 +388,7 @@ class KnowledgeItemReference(BaseModel):
         return str(self)
 
 
-class Entry(BaseWebformModel):
+class Entry(BaseWebformModel, ClientBoundModel):
     """
     Entry in a custom properties section
     """
@@ -420,13 +420,14 @@ class Entry(BaseWebformModel):
 
     def get_unit(self) -> "Dict[str, Any]":
         """Get unit for the property"""
-        return get_property_unit(
-            self.kitem_id,  # pylint: disable=no-member
-            self.label,
-            self.measurement_unit,
-            is_dataframe_column=True,
-            autocomplete_symbol=Session.dsms.config.autocomplete_units,  # pylint: disable=no-member
-        )
+        with _activated(self.dsms):
+            return get_property_unit(
+                self.kitem_id,  # pylint: disable=no-member
+                self.label,
+                self.measurement_unit,
+                is_dataframe_column=True,
+                autocomplete_symbol=self.dsms.config.autocomplete_units,
+            )
 
     def convert_to(
         self,
@@ -463,9 +464,11 @@ class Entry(BaseWebformModel):
                 input_str = unit.get("iri")
             else:
                 input_str = unit.get("symbol")
-            converted = value * get_conversion_factor(
-                input_str, unit_symbol_or_iri, decimals=decimals
-            )
+            with _activated(self.dsms):
+                factor = get_conversion_factor(
+                    input_str, unit_symbol_or_iri, decimals=decimals
+                )
+            converted = value * factor
         return converted
 
 

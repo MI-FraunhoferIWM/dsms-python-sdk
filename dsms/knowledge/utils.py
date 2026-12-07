@@ -25,7 +25,7 @@ from dsms.core.utils import _name_to_camel, _perform_request  # isort:skip
 
 from dsms.knowledge.search import SearchResult, KItemListModel  # isort:skip^
 
-from dsms.core.session import Session  # isort:skip
+from dsms.core.session import active_dsms  # isort:skip
 
 if TYPE_CHECKING:
     from dsms import DSMS
@@ -703,10 +703,14 @@ def _get_kitem_contexts(
     return differences
 
 
-def _commit(buffers: "Buffers") -> None:
+def _commit(buffers: "Buffers", dsms: "Optional[DSMS]" = None) -> None:
     """Commit the buffers for the
-    created, updated and deleted buffers"""
+    created, updated and deleted buffers.
+
+    `dsms` is the client that commits; defaults to the active client."""
     from dsms import AppConfig, KItem, KType, ProcessSchema
+
+    dsms = dsms or active_dsms()
 
     logger.debug("Committing KItems in buffers. Current buffers:")
     logger.debug("Current Added-buffer: %s", buffers.added)
@@ -771,7 +775,7 @@ def _commit(buffers: "Buffers") -> None:
             raise TypeError(
                 f"Object `{obj}` of type {type(obj)} cannot be committed."
             )
-        if Session.dsms.config.auto_refresh:
+        if dsms.config.auto_refresh:
             obj.refresh()
     for obj in buffers.deleted.values():
         if isinstance(obj, KItem):
@@ -790,8 +794,8 @@ def _commit(buffers: "Buffers") -> None:
             raise TypeError(
                 f"Object `{obj}` of type {type(obj)} cannot be committed or deleted."
             )
-    if Session.dsms.config.auto_refresh and had_ktypes:
-        Session.dsms.refresh_ktypes()
+    if dsms.config.auto_refresh and had_ktypes:
+        dsms.refresh_ktypes()
     logger.debug("Committing successful, clearing buffers.")
 
 
@@ -1179,9 +1183,9 @@ def _make_avatar(
     return avatar
 
 
-def _get_avatar(kitem_id: UUID) -> Image.Image:
+def _get_avatar(dsms: "DSMS", kitem_id: UUID) -> Image.Image:
     response = _perform_request(
-        Session.dsms, f"api/knowledge/avatar/{kitem_id}", "get"
+        dsms, f"api/knowledge/avatar/{kitem_id}", "get"
     )
     buffer = io.BytesIO(response.content)
     return Image.open(buffer)
@@ -1235,14 +1239,15 @@ def _parent_ktypes(ktype: "KType") -> "List[KType]":
     """The KTypes that `ktype` directly extends, fetched if not cached."""
     from dsms.knowledge.ktype import KType
 
+    dsms = getattr(ktype, "dsms", None) or active_dsms()
     raw = getattr(ktype, "extends", None) or []
     parents = []
     for parent_id in [raw] if isinstance(raw, str) else raw:
         parent_id = _resolve_extends_id(parent_id)
-        parent = Session.ktypes.get(parent_id)
+        parent = dsms.session.ktypes.get(parent_id)
         if parent is None:
             try:
-                parent = KType(**_get_ktype_full(Session.dsms, parent_id))
+                parent = KType(**_get_ktype_full(dsms, parent_id))
             except Exception as exc:  # pylint: disable=broad-except
                 logger.warning(
                     "Could not fetch parent KType `%s` of `%s`; its fields "
@@ -1252,7 +1257,7 @@ def _parent_ktypes(ktype: "KType") -> "List[KType]":
                     exc,
                 )
                 continue
-            Session.ktypes[parent_id] = parent
+            dsms.session.ktypes[parent_id] = parent
         parents.append(parent)
     return parents
 

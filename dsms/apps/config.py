@@ -3,12 +3,11 @@
 import logging
 import urllib.parse
 import warnings
-from typing import TYPE_CHECKING, Any, Dict, Union
+from typing import TYPE_CHECKING, Any, Dict, Optional, Union
 
 import yaml
 
 from pydantic import (  # isort:skip
-    BaseModel,
     ConfigDict,
     Field,
     field_validator,
@@ -19,7 +18,11 @@ from dsms.knowledge.utils import print_model  # isort:skip
 
 from dsms.core.logging import handler  # isort:skip
 
-from dsms.core.session import Session  # isort:skip
+from dsms.core.session import (  # isort:skip
+    ClientBoundModel,
+    _activated,
+    active_dsms,
+)
 
 logger = logging.getLogger(__name__)
 logger.addHandler(handler)
@@ -29,7 +32,7 @@ if TYPE_CHECKING:
     from dsms import DSMS
 
 
-class AppConfig(BaseModel):
+class AppConfig(ClientBoundModel):
     """App config model"""
 
     name: str = Field(..., description="File name of the app in the DSMS.")
@@ -59,16 +62,23 @@ class AppConfig(BaseModel):
         arbitrary_types_allowed=True,
     )
 
-    def __init__(self, **kwargs: "Any") -> None:
-        """Initialize the AppConfig"""
-        # set dsms instance if not already done
-        if not self.dsms:
+    def __init__(self, dsms: "Optional[DSMS]" = None, **kwargs: "Any") -> None:
+        """Initialize the AppConfig.
+
+        Args:
+            dsms: client of the AppConfig. Defaults to the client whose
+                method is running, else to the client created last.
+            **kwargs: fields of the AppConfig.
+        """
+        dsms = dsms or active_dsms(required=False)
+        if not dsms:
             raise ValueError(
                 "DSMS instance not set. Please call DSMS() before initializing a KItem."
             )
 
         # initialize the app config
-        super().__init__(**kwargs)
+        with _activated(dsms):
+            super().__init__(**kwargs)
 
         logger.debug("AppConfig initialization successful.")
 
@@ -134,13 +144,3 @@ class AppConfig(BaseModel):
                 {"name": "encoding", "value": config.encoding},
             ]
         return self
-
-    @property
-    def session(self) -> "Session":
-        """Getter for Session"""
-        return Session
-
-    @property
-    def dsms(self) -> "DSMS":
-        """DSMS session getter"""
-        return self.session.dsms

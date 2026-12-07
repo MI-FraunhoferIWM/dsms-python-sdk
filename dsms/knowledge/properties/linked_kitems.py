@@ -6,7 +6,7 @@ from uuid import UUID
 import yaml
 from pydantic import BaseModel, Field, field_validator
 
-from dsms.core.session import Session
+from dsms.core.session import active_dsms
 from dsms.core.utils import _name_to_camel
 from dsms.knowledge.compacted import KItemCompactedModel
 from dsms.knowledge.utils import _get_kitem, print_model
@@ -20,8 +20,8 @@ class KItemLinkedModel(KItemCompactedModel):
 
     def fetch(self) -> "KItem":
         """Fetch the linked KItem"""
-        return Session.kitems.get(str(self.id)) or _get_kitem(
-            Session.dsms, self.id
+        return self.session.kitems.get(str(self.id)) or _get_kitem(
+            self.dsms, self.id
         )
 
 
@@ -77,7 +77,7 @@ class KItemRelationshipModel(BaseModel):
         return print_model(
             self,
             "relationship",
-            exclude_extra=Session.dsms.config.hide_properties,
+            exclude_extra=active_dsms().config.hide_properties,
         )
 
     def __repr__(self) -> str:
@@ -100,7 +100,7 @@ class LinkedKItemsList(list):
             [
                 dump_model(
                     connection,
-                    exclude_extra=Session.dsms.config.hide_properties,
+                    exclude_extra=active_dsms().config.hide_properties,
                 )
                 for connection in self
             ]
@@ -123,7 +123,7 @@ class LinkedKItemsList(list):
 
         grouped = {}
         for linked in self:
-            ktype = Session.dsms.ktypes[_name_to_camel(linked.kitem.ktype_id)]
+            ktype = active_dsms().ktypes[_name_to_camel(linked.kitem.ktype_id)]
             if not ktype in grouped:
                 grouped[ktype] = []
             if not linked in grouped[ktype]:

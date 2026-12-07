@@ -4,12 +4,13 @@ from typing import Optional, Union
 from uuid import UUID
 
 from PIL.Image import Image
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from dsms.core.session import ClientBoundModel
 from dsms.knowledge.utils import _get_avatar, _make_avatar, print_model
 
 
-class Avatar(BaseModel):
+class Avatar(ClientBoundModel):
     """DSMS KItem Avatar"""
 
     id: Optional[UUID] = Field(
@@ -30,7 +31,7 @@ class Avatar(BaseModel):
 
     def download(self) -> "Image":
         """Download avatar as PIL Image"""
-        return _get_avatar(self.id)
+        return _get_avatar(self.dsms, self.id)
 
     def generate(self) -> "Image":
         """Generate avatar as PIL Image"""
