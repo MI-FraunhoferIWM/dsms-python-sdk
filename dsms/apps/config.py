@@ -99,8 +99,7 @@ class AppConfig(BaseModel):
         return value
 
     @model_validator(mode="after")
-    @classmethod
-    def validate_specification(cls, self: "AppConfig") -> str:
+    def validate_specification(self) -> "AppConfig":
         """Check specification to be uploaded"""
         config = self.dsms.config
 
