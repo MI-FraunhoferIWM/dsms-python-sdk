@@ -42,7 +42,9 @@ def test_populate_schema_stores_the_oold_document(custom_address):
         kitem.populate_schema(SCHEMA_ID, {"dataset_name": "example"})
 
     to_oold.assert_called_once_with(
-        "https://example.org/CSVW", {"dataset_name": "example"}
+        "https://example.org/CSVW",
+        {"dataset_name": "example"},
+        dsms=kitem.dsms,
     )
     assert kitem.semantic_schema_data[0].content == OOLD_DOC
 

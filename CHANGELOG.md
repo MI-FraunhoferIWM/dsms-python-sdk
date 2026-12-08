@@ -7,6 +7,18 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- Schema files (`schema.oold.yaml`, its `allOf` parents and `transform.simplified.jsonata`) used by `KItem.populate_schema()` are read through the knowledge-type service of the DSMS instance (`api/knowledge-type/git-sources/schema-file`). It reads schemas in private repositories (e.g. GitLab) with the token of the registered git source, so their k-types work from the SDK too. DSMS instances without that route are handled as before: the file is fetched directly. `schema_to_oold()`, `schema_to_webform()` take an optional `dsms` argument for this.
+
+### Fixed
+
+- A web page returned instead of a schema file (the login page of a private repository) raises a clear `requests.HTTPError` instead of a YAML `ScannerError`.
+
+---
+
 ## [5.1.0] - 2026-12-06
 
 For DSMS 5.1. The semantic schema data and `populate_schema()` need a DSMS 5.1 backend; see below.
