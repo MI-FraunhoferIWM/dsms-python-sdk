@@ -759,6 +759,33 @@ class DSMS:
         """Return the KTypeSpec for a KType, or None if no spec is set."""
         return self.get_ktype(ktype_id).spec
 
+    def get_schema_file(
+        self, url: str, file_name: Optional[str] = None
+    ) -> str:
+        """Return the text of a semantic schema file, read through DSMS.
+
+        Args:
+            url: URL of a schema file as listed in a KType's semantic
+                schemas, e.g. ``spec.resolved_semantic_schemas[0].url``.
+            file_name: Read this file from the same ``specs/`` folder
+                instead, e.g. ``"schema.simplified.json"``.
+
+        The knowledge-type service of this DSMS instance reads the file, also
+        from private schema repositories, so the caller needs no access to the
+        repository host (an app in a cluster that may only reach DSMS, for
+        example). DSMS versions without that service fetch it directly.
+
+        Raises:
+            ValueError: If *file_name* is not a plain file name.
+            requests.HTTPError: If the file cannot be read.
+        """
+        # Imported here: the semantics module is not needed to connect.
+        from dsms.knowledge.semantics import _get_schema_file, _specs_file_url
+
+        if file_name is not None:
+            url = _specs_file_url(url, file_name)
+        return _get_schema_file(url, self)
+
     @classmethod
     def __get_pydantic_core_schema__(cls):
         """Get validator of the DSMS-object."""
