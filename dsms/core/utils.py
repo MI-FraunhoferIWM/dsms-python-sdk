@@ -3,6 +3,7 @@
 import json
 import logging
 import re
+import warnings
 from importlib import import_module
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin
@@ -67,6 +68,15 @@ def _perform_request(
     logger.debug("Received the follow response from route `%s`:", route)
     logger.debug(debug_text)
     if (
+        response.status_code == 401
+        and retry
+        and not dsms.config.can_reauthenticate
+    ):
+        warnings.warn(
+            "DSMS rejected the access token (401). If it has expired, "
+            "set a new one with `dsms.set_token(...)`."
+        )
+    elif (
         response.status_code == 401
         and dsms.config.enable_auto_reauth
         and retry

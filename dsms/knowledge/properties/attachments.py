@@ -4,16 +4,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Union
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
-from dsms.core.session import Session
+from dsms.core.session import ClientBoundModel
 from dsms.knowledge.utils import _get_attachment, print_model
 
 if TYPE_CHECKING:
     from typing import List
 
 
-class Attachment(BaseModel):
+class Attachment(ClientBoundModel):
     """Attachment uploaded by a  certain user."""
 
     id: UUID = Field(
@@ -47,9 +47,7 @@ class Attachment(BaseModel):
     def download(self, as_bytes: bool = False) -> "Union[str, bytes]":
         """Download attachment file"""
         if not self.content:
-            content = _get_attachment(
-                Session.dsms, self.id, self.name, as_bytes
-            )
+            content = _get_attachment(self.dsms, self.id, self.name, as_bytes)
         else:
             content = self.content
         return content

@@ -1,5 +1,6 @@
 """DSMS connection module"""
 
+import functools
 import os
 import warnings
 from enum import Enum
@@ -10,8 +11,13 @@ from dotenv import load_dotenv
 
 from dsms.apps.config import AppConfig
 from dsms.apps.utils import _get_available_apps_specs
-from dsms.core.configuration import Configuration
-from dsms.core.session import Session
+from dsms.core.configuration import Configuration, _as_bearer
+from dsms.core.session import (
+    ClientBoundModel,
+    Session,
+    _activated,
+    _register,
+)
 from dsms.core.utils import _ping_backend
 from dsms.knowledge.kitem import KItem
 from dsms.knowledge.ktype import (
@@ -69,6 +75,18 @@ if TYPE_CHECKING:
 warnings.simplefilter("always", DeprecationWarning)
 
 
+def _activating(method):
+    """Run a method of `DSMS` with its client active, so that SDK objects
+    built on the way use this client and not another one in the process."""
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with _activated(self):
+            return method(self, *args, **kwargs)
+
+    return wrapper
+
+
 class DSMS:
     """
     General class for connecting and interfacing with DSMS.
@@ -87,8 +105,6 @@ class DSMS:
             passing the path to an env-file or the Configuration-object itself.
 
     """
-
-    _session = Session
 
     def __init__(
         self,
@@ -114,7 +130,7 @@ class DSMS:
         self._ktypes = None
         self._user_groups = None
         self._users = None
-        self._session.dsms = self
+        self._session = Session(self)
 
         if env:
             if not os.path.exists(env):
@@ -133,13 +149,25 @@ class DSMS:
                 Please specify kwargs for to be passed to the `Configuration`-object _OR_
                 an instance of this `Configuration`-object directly.""")
 
+        _register(self)
         self._sparql_interface = SparqlInterface(self)
         if self.config.auto_fetch_ktypes:
             _get_remote_ktypes(self)
 
+    @_activating
     def __getitem__(self, key: str) -> "KItem":
         """Get KItem from remote DSMS instance."""
         return self._session.kitems.get(key) or _get_kitem(self, key)
+
+    def set_token(self, token: str) -> None:
+        """Use a new access token, for example when the token copied from
+        the web UI has expired. KItems and other objects loaded with this
+        client use the new token right away.
+
+        Args:
+            token: access token, with or without the `Bearer ` prefix.
+        """
+        self.config.token = _as_bearer(token)
 
     def __delitem__(self, obj) -> None:
         """Stage an KItem, KType or AppConfig for the deletion.
@@ -149,9 +177,9 @@ class DSMS:
             isinstance(obj, Enum)
             and isinstance(obj.value, (KType, ProcessSchema))
         ):
-            self.buffers.deleted.update({str(obj.id): obj})
+            self.buffers.deleted.update({str(obj.id): self._own(obj)})
         elif isinstance(obj, AppConfig):
-            self.buffers.deleted.update({str(obj.name): obj})
+            self.buffers.deleted.update({str(obj.name): self._own(obj)})
         else:
             raise TypeError(
                 f"""Object must be of type {KItem}, {AppConfig}, {ProcessSchema} or {KType}.
@@ -207,14 +235,23 @@ class DSMS:
         if isinstance(obj, (KItem, KType)) or (
             isinstance(obj, Enum) and isinstance(obj.value, KType)
         ):
-            self.buffers.added.update({str(obj.id): obj})
+            self.buffers.added.update({str(obj.id): self._own(obj)})
         elif isinstance(obj, AppConfig):
-            self.buffers.added.update({str(obj.name): obj})
+            self.buffers.added.update({str(obj.name): self._own(obj)})
         else:
             raise TypeError(
                 f"Object must be of type {KItem}, {AppConfig} or {KType}, not {type(obj)}. "
             )
 
+    def _own(self, obj: Any) -> Any:
+        """Bind an object that is added to or deleted from this client to it,
+        so that the commit uses this client."""
+        target = obj.value if isinstance(obj, Enum) else obj
+        if isinstance(target, ClientBoundModel):
+            target._bind(self)  # pylint: disable=protected-access
+        return obj
+
+    @_activating
     def commit(self) -> None:
         """Commit and empty the buffers of the KItems to the DSMS backend."""
         if len(self.buffers.added) == 0 and len(self.buffers.deleted) == 0:
@@ -224,9 +261,10 @@ class DSMS:
                 "please use: `dsms.add(my_object)` or dsms.delete(my_object)`"
                 "before running `dsms.commit()`."
             )
-        _commit(self.buffers)
+        _commit(self.buffers, self)
         self.buffers.clear()
 
+    @_activating
     def search(
         self,
         query: "Optional[str]" = None,
@@ -261,17 +299,20 @@ class DSMS:
         return self._sparql_interface
 
     @property
+    @_activating
     def process_schemas(self) -> "Dict[UUID, ProcessSchema]":
         """Process schemas interface of the DSMS instance."""
         return _get_process_schemas(self)
 
     @property
+    @_activating
     def ktypes(self) -> "Enum":
         """Getter for the Enum of the KTypes defined in the DSMS instance."""
         if self._ktypes is None or self.config.always_refetch_ktypes:
             _get_remote_ktypes(self)
         return self._ktypes
 
+    @_activating
     def refresh_ktypes(self) -> None:
         """Refresh the KTypes from the remote backend.
 
@@ -317,6 +358,7 @@ class DSMS:
         return header
 
     @property
+    @_activating
     def kitems(self) -> "KItemListModel":
         """
         **DEPRECATED**
@@ -335,6 +377,7 @@ class DSMS:
         warnings.warn(message, DeprecationWarning)
         return _get_kitem_list(self)
 
+    @_activating
     def get_kitems(
         self,
         limit=10,
@@ -358,6 +401,7 @@ class DSMS:
         )
 
     @property
+    @_activating
     def app_configs(self) -> "List[AppConfig]":
         """Return available app configs in the DSMS"""
         return [
@@ -376,6 +420,7 @@ class DSMS:
         return self._session
 
     @property
+    @_activating
     def user_groups(self) -> "List[Group]":
         """Return user groups, fetching from the backend on first access.
 
@@ -386,11 +431,13 @@ class DSMS:
             self._user_groups = _get_user_groups(self)
         return self._user_groups
 
+    @_activating
     def refresh_user_groups(self) -> None:
         """Re-fetch user groups from the backend and update the local cache."""
         self._user_groups = _get_user_groups(self)
 
     @property
+    @_activating
     def users(self) -> "List[User]":
         """Return all users, fetching from the backend on first access.
 
@@ -401,10 +448,12 @@ class DSMS:
             self._users = _get_user_list(self)
         return self._users
 
+    @_activating
     def refresh_users(self) -> None:
         """Re-fetch users from the backend and update the local cache."""
         self._users = _get_user_list(self)
 
+    @_activating
     def get_user(self, user_id: str) -> "User":
         """Fetch a single user by ID from the backend.
 
@@ -416,6 +465,7 @@ class DSMS:
         """
         return get_user_by_id(self, user_id)
 
+    @_activating
     def get_group_members(self, group_id: str) -> "List[User]":
         """Fetch the members of a group (including subgroup members).
 
@@ -427,6 +477,7 @@ class DSMS:
         """
         return _get_group_members(self, group_id)
 
+    @_activating
     def create_group(
         self,
         name: str,
@@ -449,6 +500,7 @@ class DSMS:
         self._user_groups = None  # invalidate cache
         return group
 
+    @_activating
     def update_group(
         self,
         group_id: str,
@@ -471,6 +523,7 @@ class DSMS:
         self._user_groups = None  # invalidate cache
         return group
 
+    @_activating
     def delete_group(self, group_id: str) -> None:
         """Delete a group.
 
@@ -480,6 +533,7 @@ class DSMS:
         _delete_group(self, group_id)
         self._user_groups = None  # invalidate cache
 
+    @_activating
     def add_group_member(self, group_id: str, user_id: str) -> None:
         """Add a user to a group.
 
@@ -489,6 +543,7 @@ class DSMS:
         """
         _add_group_member(self, group_id, user_id)
 
+    @_activating
     def remove_group_member(self, group_id: str, user_id: str) -> None:
         """Remove a user from a group.
         Args:
@@ -497,6 +552,7 @@ class DSMS:
         """
         _remove_group_member(self, group_id, user_id)
 
+    @_activating
     def get_group_subgroups(self, group_id: str) -> "GroupList":
         """Return the direct child groups of a group.
 
@@ -508,6 +564,7 @@ class DSMS:
         """
         return _get_group_subgroups(self, group_id)
 
+    @_activating
     def add_group_to_group(self, parent_id: str, child_id: str) -> None:
         """Link an existing group as a direct child of another group.
 
@@ -522,6 +579,7 @@ class DSMS:
         _add_group_to_group(self, parent_id, child_id)
         self._user_groups = None
 
+    @_activating
     def remove_group_from_group(self, parent_id: str, child_id: str) -> None:
         """Detach a child group from its parent and promote it back to top-level.
 
@@ -532,6 +590,7 @@ class DSMS:
         _remove_group_from_group(self, parent_id, child_id)
         self._user_groups = None
 
+    @_activating
     def get_semantic_schema_data(
         self, kitem_id: str
     ) -> "List[KItemSchemaData]":
@@ -550,6 +609,7 @@ class DSMS:
             for entry in _get_schema_data(self, kitem_id)
         ]
 
+    @_activating
     def get_schema_data(self, kitem_id: str) -> "List[KItemSchemaData]":
         """Deprecated alias of :meth:`get_semantic_schema_data` (until 6.0)."""
         warnings.warn(
@@ -564,6 +624,7 @@ class DSMS:
     # KType helpers
     # ------------------------------------------------------------------
 
+    @_activating
     def get_ktypes_by_parent(self, parent_id: str) -> List[KType]:
         """Return KTypes whose extends chain contains parent_id."""
         return [KType(**kt) for kt in _get_ktypes_by_parent(self, parent_id)]
@@ -572,20 +633,24 @@ class DSMS:
     # KType spec API
     # ------------------------------------------------------------------
 
+    @_activating
     def list_ktypes(self) -> List[KTypeV2]:
         """List all KTypes with their semantic spec."""
         return [KTypeV2(**kt) for kt in _list_ktypes_full(self)]
 
+    @_activating
     def get_ktype(self, ktype_id: str) -> KTypeV2:
         """Fetch a single KType by ID (includes semantic spec)."""
         return KTypeV2(**_get_ktype_full(self, ktype_id))
 
+    @_activating
     def create_ktype(self, request: CreateKTypeRequest) -> KTypeV2:
         """Create a KType."""
         return KTypeV2(
             **_create_ktype(self, request.model_dump(exclude_none=True))
         )
 
+    @_activating
     def update_ktype_spec(
         self, ktype_id: str, payload: KTypeSpecPayload
     ) -> KTypeV2:
@@ -596,14 +661,17 @@ class DSMS:
             )
         )
 
+    @_activating
     def delete_ktype(self, ktype_id: str) -> None:
         """Delete a KType (blocked if KItems exist)."""
         _delete_ktype_by_id(self, ktype_id)
 
+    @_activating
     def restore_ktype_stash(self, ktype_id: str) -> KTypeV2:
         """Restore the pre-import stash for a KType."""
         return KTypeV2(**_restore_ktype_stash(self, ktype_id))
 
+    @_activating
     def export_ktype(self, ktype_id: str) -> str:
         """Download a KType spec as YAML text."""
         return _export_ktype(self, ktype_id)
@@ -612,6 +680,7 @@ class DSMS:
     # DSMS archives (see dsms.knowledge.archive)
     # ------------------------------------------------------------------
 
+    @_activating
     def export_kitems(
         self,
         kitem_ids: "Union[str, KItem, List[Union[str, KItem]]]",
@@ -648,6 +717,7 @@ class DSMS:
             timeout=timeout,
         )
 
+    @_activating
     def import_kitems(
         self,
         path: "Union[str, Path]",
@@ -684,9 +754,37 @@ class DSMS:
             )
         )
 
+    @_activating
     def get_ktype_spec(self, ktype_id: str) -> Optional[KTypeSpec]:
         """Return the KTypeSpec for a KType, or None if no spec is set."""
         return self.get_ktype(ktype_id).spec
+
+    def get_schema_file(
+        self, url: str, file_name: Optional[str] = None
+    ) -> str:
+        """Return the text of a semantic schema file, read through DSMS.
+
+        Args:
+            url: URL of a schema file as listed in a KType's semantic
+                schemas, e.g. ``spec.resolved_semantic_schemas[0].url``.
+            file_name: Read this file from the same ``specs/`` folder
+                instead, e.g. ``"schema.simplified.json"``.
+
+        The knowledge-type service of this DSMS instance reads the file, also
+        from private schema repositories, so the caller needs no access to the
+        repository host (an app in a cluster that may only reach DSMS, for
+        example). DSMS versions without that service fetch it directly.
+
+        Raises:
+            ValueError: If *file_name* is not a plain file name.
+            requests.HTTPError: If the file cannot be read.
+        """
+        # Imported here: the semantics module is not needed to connect.
+        from dsms.knowledge.semantics import _get_schema_file, _specs_file_url
+
+        if file_name is not None:
+            url = _specs_file_url(url, file_name)
+        return _get_schema_file(url, self)
 
     @classmethod
     def __get_pydantic_core_schema__(cls):

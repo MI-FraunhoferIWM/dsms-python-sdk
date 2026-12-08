@@ -21,7 +21,7 @@ from pydantic import (  # isort:skip
 
 from dsms.core.logging import handler  # isort:skip
 
-from dsms.core.session import Session  # isort:skip
+from dsms.core.session import _activated, active_dsms  # isort:skip
 
 from dsms.knowledge.compacted import (  # isort:skip
     KItemBaseModel,
@@ -55,6 +55,7 @@ from dsms.knowledge.utils import (  # isort:skip
     _inspect_dataframe,
     _make_annotation_schema,
     _inherited_custom_properties,
+    _is_loading_from_backend,
     _refresh_kitem,
     _transform_custom_properties_schema,
     print_model,
@@ -219,13 +220,19 @@ class KItem(KItemCompactedModel):
         alias=AliasChoices("semantic_schema_data", "schema_data"),
     )
 
-    def __init__(self, **kwargs: "Any") -> None:
-        """Initialize the KItem"""
+    def __init__(self, dsms: "Optional[DSMS]" = None, **kwargs: "Any") -> None:
+        """Initialize the KItem.
+
+        Args:
+            dsms: client of the KItem. Defaults to the client whose method
+                is running, else to the client created last.
+            **kwargs: fields of the KItem.
+        """
 
         logger.debug("Initialize KItem with model data: %s", kwargs)
 
-        # set dsms instance if not already done
-        if not self.dsms:
+        dsms = dsms or active_dsms(required=False)
+        if not dsms:
             raise ValueError(
                 "DSMS instance not set. Please call DSMS() before initializing a KItem."
             )
@@ -235,8 +242,9 @@ class KItem(KItemCompactedModel):
                 _SCHEMA_DATA_DEPRECATION, DeprecationWarning, stacklevel=2
             )
 
-        # initialize the kitem
-        super().__init__(**kwargs)
+        # initialize the kitem; validators and nested objects use `dsms`
+        with _activated(dsms):
+            super().__init__(**kwargs)
 
         if str(self.id) not in self.dsms.session.kitems:
             self.dsms.session.kitems[str(self.id)] = self
@@ -404,7 +412,7 @@ class KItem(KItemCompactedModel):
             else:
                 dataframe = pd.DataFrame.from_dict(value)
         else:
-            columns = _inspect_dataframe(Session.dsms, kitem_id)
+            columns = _inspect_dataframe(active_dsms(), kitem_id)
             logger.debug("Found columns: %s", columns)
             if columns:
                 dataframe = DataFrameContainer(
@@ -464,7 +472,24 @@ class KItem(KItemCompactedModel):
             for section in value.sections:
                 for entry in section.entries:
                     entry.kitem_id = kitem_id
-                    cls.validate_custom_property_entry(entry, ktype)
+                    # no check per value while the whole form is checked
+                    # pylint: disable-next=protected-access
+                    entry._check_against(None)
+                    try:
+                        cls.validate_custom_property_entry(entry, ktype)
+                    except ValueError as error:
+                        # Values stored in DSMS may not fit a form that
+                        # changed since. Load them anyway; only values that
+                        # are set in the SDK are rejected.
+                        if not _is_loading_from_backend():
+                            raise
+                        warnings.warn(
+                            f"Custom property `{entry.label}` of KItem "
+                            f"`{kitem_id}` does not fit the form of its KType "
+                            f"and is kept as stored in DSMS: {error}"
+                        )
+                    # pylint: disable-next=protected-access
+                    entry._check_against(ktype)
         return value
 
     @field_validator("semantic_schema_data", mode="before")
@@ -679,14 +704,11 @@ class KItem(KItemCompactedModel):
             elif entry.type == Widget.ARRAY_GROUP.value:
                 # rows of sub-entries
                 dtype = (list, dict)
-            elif Session.dsms.config.strict_validation:
-                raise ValueError(
-                    f"Widget type is not mapped to a data type: {entry.type}"
-                )
             else:
-                logger.warning(
-                    "Unknown widget type `%s`; its value isn't validated.",
-                    entry.type,
+                # e.g. a widget added to DSMS after this SDK version
+                warnings.warn(
+                    f"Unknown widget type `{entry.type}` of custom property "
+                    f"`{entry.label}`; its value is not checked."
                 )
 
             logger.debug("Guessed data type: %s", dtype)
@@ -699,7 +721,7 @@ class KItem(KItemCompactedModel):
             entry.value = default_value
 
         # check whether strict validation is enabled
-        if Session.dsms.config.strict_validation:
+        if active_dsms().config.strict_validation:
             # special case for webform select options
             if (
                 entry.type
@@ -758,7 +780,10 @@ class KItem(KItemCompactedModel):
 
             # check if value is of correct type
             error_message = "Value of type {} is invalid."
-            if is_list is True:
+            if dtype is None:
+                # unknown widget, already warned about above
+                pass
+            elif is_list is True:
                 error_message += f"""
                 Widget of type ´{entry.type}` is requiring a value of type:
                 `List[{dtype}]`.
@@ -837,12 +862,6 @@ class KItem(KItemCompactedModel):
                     kitems.append(val)
                 if is_updated:
                     entry.value = kitems
-        else:
-            warnings.warn("""
-                Strict validation is disabled.
-                Will not strictly type check the custom properties.
-                This also will take place when values are re-assigned.
-                """)
 
         return entry
 
@@ -859,11 +878,6 @@ class KItem(KItemCompactedModel):
         return serialized
 
     @property
-    def dsms(self) -> "DSMS":
-        """DSMS session getter"""
-        return self.session.dsms
-
-    @property
     def subgraph(self) -> Optional[Graph]:
         """Getter for Subgraph"""
         return _get_subgraph(
@@ -871,15 +885,10 @@ class KItem(KItemCompactedModel):
         )
 
     @property
-    def session(self) -> "Session":
-        """Getter for Session"""
-        return Session
-
-    @property
     def url(self) -> str:
         """URL of the KItem"""
         return urljoin(
-            str(self.session.dsms.config.host_url),
+            str(self.dsms.config.host_url),
             f"knowledge/{self.ktype_id}/{self.slug}",
         )
 
@@ -926,7 +935,8 @@ class KItem(KItemCompactedModel):
         Raises:
             ValueError: If *schema_id* is not listed in the k-type spec, or if
                 the k-type has no v2 spec.
-            RuntimeError: If the schema cannot be fetched or the transform fails.
+            requests.HTTPError: If a schema file cannot be fetched.
+            RuntimeError: If the transform fails.
         """
         from dsms.knowledge.semantics import schema_to_oold
 
@@ -950,7 +960,7 @@ class KItem(KItemCompactedModel):
                 f"'{self.ktype_id}'. Available schema IDs: {valid}"
             )
 
-        oold_doc = schema_to_oold(schema_ref.url, input_data)
+        oold_doc = schema_to_oold(schema_ref.url, input_data, dsms=self.dsms)
 
         new_entry = KItemSchemaData(schema_id=schema_id, content=oold_doc)
 

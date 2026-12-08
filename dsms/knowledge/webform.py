@@ -2,7 +2,7 @@
 
 import logging
 from enum import Enum
-from typing import Any, Dict, List, Optional, Union
+from typing import Annotated, Any, Dict, List, Optional, Union
 from uuid import UUID
 
 from pydantic.alias_generators import to_camel
@@ -10,7 +10,9 @@ from pydantic.alias_generators import to_camel
 from pydantic import (  # isort:skip
     AnyUrl,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
+    PrivateAttr,
     Field,
     model_validator,
     field_validator,
@@ -18,7 +20,7 @@ from pydantic import (  # isort:skip
     AliasChoices,
 )
 
-from dsms.core.session import Session  # isort:skip
+from dsms.core.session import ClientBoundModel, _activated  # isort:skip
 
 from dsms.knowledge.utils import (  # isort:skip
     generate_id,
@@ -65,6 +67,51 @@ class Widget(Enum):
             "Datetime": cls.DATETIME,
         }
         return _aliases.get(value)
+
+
+def _parse_widget(value: Any) -> Any:
+    """A known widget as `Widget`, any other one by its name.
+
+    DSMS may have widgets this SDK version does not know yet. KItems using
+    them must load anyway; their values are not checked.
+    """
+    if value is None or isinstance(value, Widget):
+        return value
+    try:
+        return Widget(value)
+    except ValueError:
+        return str(value)
+
+
+WidgetType = Annotated[Union[Widget, str], BeforeValidator(_parse_widget)]
+
+
+class _FormRef:
+    """KType whose form new values of an entry are checked against.
+
+    Equal to any other reference, so that entries compare by their data,
+    shared rather than copied by `copy` and `deepcopy`, and not pickled.
+    """
+
+    __slots__ = ("ktype", "checking")
+
+    def __init__(self, ktype: Optional[Any] = None) -> None:
+        self.ktype = ktype
+        self.checking = False
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _FormRef)
+
+    __hash__ = object.__hash__
+
+    def __copy__(self) -> "_FormRef":
+        return self
+
+    def __deepcopy__(self, memo: Dict[int, Any]) -> "_FormRef":
+        return self
+
+    def __reduce__(self):
+        return (_FormRef, ())
 
 
 class RelationMappingType(Enum):
@@ -227,7 +274,9 @@ class Input(BaseWebformModel):
         default_factory=generate_id, description="ID of the input"
     )
     label: Optional[str] = Field(None, description="Label of the input")
-    widget: Optional[Widget] = Field(None, description="Widget of the input")
+    widget: Optional[WidgetType] = Field(
+        None, description="Widget of the input"
+    )
     required: Optional[bool] = Field(False, description="Required input")
     value: Optional[Any] = Field(None, description="Value of the input")
     hint: Optional[str] = Field(None, description="Hint of the input")
@@ -388,13 +437,13 @@ class KnowledgeItemReference(BaseModel):
         return str(self)
 
 
-class Entry(BaseWebformModel):
+class Entry(BaseWebformModel, ClientBoundModel):
     """
     Entry in a custom properties section
     """
 
     id: str = Field(default_factory=generate_id)
-    type: Optional[Widget] = Field(None, description="Type of the entry")
+    type: Optional[WidgetType] = Field(None, description="Type of the entry")
     label: str = Field(..., description="Label of the entry")
     value: Optional[Any] = Field(None, description="Value of the entry")
     measurement_unit: Optional[MeasurementUnit] = Field(
@@ -410,6 +459,35 @@ class Entry(BaseWebformModel):
         None, description="ID of the knowledge item", exclude=True
     )
 
+    # set for the entries of a KItem, not for entries built on their own
+    _form: _FormRef = PrivateAttr(default_factory=_FormRef)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Check a new value against the form, as for a new KItem."""
+        form = self._form if name == "value" else None
+        if form is None or form.ktype is None or form.checking:
+            super().__setattr__(name, value)
+            return
+        from dsms.knowledge.kitem import (  # pylint: disable=import-outside-toplevel
+            KItem,
+        )
+
+        previous = self.value
+        super().__setattr__(name, value)
+        form.checking = True
+        try:
+            with _activated(self.dsms):
+                KItem.validate_custom_property_entry(self, form.ktype)
+        except ValueError:
+            super().__setattr__(name, previous)
+            raise
+        finally:
+            form.checking = False
+
+    def _check_against(self, ktype: Optional[Any]) -> None:
+        """Check new values against the form of `ktype` from now on."""
+        self._form = _FormRef(ktype)
+
     def __str__(self) -> str:
         """Pretty print the model fields"""
         return print_model(self, "entry", exclude_extra={"kitem_id"})
@@ -420,13 +498,14 @@ class Entry(BaseWebformModel):
 
     def get_unit(self) -> "Dict[str, Any]":
         """Get unit for the property"""
-        return get_property_unit(
-            self.kitem_id,  # pylint: disable=no-member
-            self.label,
-            self.measurement_unit,
-            is_dataframe_column=True,
-            autocomplete_symbol=Session.dsms.config.autocomplete_units,  # pylint: disable=no-member
-        )
+        with _activated(self.dsms):
+            return get_property_unit(
+                self.kitem_id,  # pylint: disable=no-member
+                self.label,
+                self.measurement_unit,
+                is_dataframe_column=True,
+                autocomplete_symbol=self.dsms.config.autocomplete_units,
+            )
 
     def convert_to(
         self,
@@ -463,9 +542,11 @@ class Entry(BaseWebformModel):
                 input_str = unit.get("iri")
             else:
                 input_str = unit.get("symbol")
-            converted = value * get_conversion_factor(
-                input_str, unit_symbol_or_iri, decimals=decimals
-            )
+            with _activated(self.dsms):
+                factor = get_conversion_factor(
+                    input_str, unit_symbol_or_iri, decimals=decimals
+                )
+            converted = value * factor
         return converted
 
 
