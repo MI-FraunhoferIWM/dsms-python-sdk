@@ -58,6 +58,24 @@ def _to_raw_specs_url(url: str) -> str:
     return url
 
 
+def _specs_file_url(url: str, file_name: str) -> str:
+    """URL of the file *file_name* in the ``specs/`` folder of *url*.
+
+    *url* is a schema file or its ``specs/`` folder, as in a KType's
+    semantic schemas. The URL keeps its form (GitHub or GitLab, blob or raw),
+    so the knowledge-type service can match it to a registered git source.
+    """
+    if not file_name or "/" in file_name or file_name in (".", ".."):
+        raise ValueError(f"Not a file name: {file_name!r}")
+    folder = url.split("?", 1)[0].split("#", 1)[0].rstrip("/")
+    last = folder.rsplit("/", 1)[-1]
+    if "." in last:
+        folder = folder.rsplit("/", 1)[0]
+    if not folder.endswith("/specs"):
+        folder = f"{folder}/specs"
+    return f"{folder}/{file_name}"
+
+
 # Route of the knowledge-type service that serves schema files; it reads
 # private schema repositories with the token of the registered git source.
 _SCHEMA_FILE_ROUTE = "api/knowledge-type/git-sources/schema-file"
