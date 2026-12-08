@@ -19,6 +19,21 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- A token passed to `DSMS(token=...)` or `Configuration(token=...)` now wins over credentials from the environment. Before, service account credentials from the environment always took precedence, including `KEYCLOAK_CLIENT_ID`/`KEYCLOAK_CLIENT_SECRET`, which the DSMS services set for their own service account. A script or app that passed a user's token in such an environment acted as the service account, and the KItems it created were owned by the service account. Credentials passed as arguments together with a token keep their priority over the token.
+- `DSMS(client_id=..., client_secret=..., realm=...)` works. Before, these fields could only be passed under their environment names (e.g. `DSMS_CLIENT_ID=...`), and their field names failed with "Extra inputs are not permitted".
+- The docs example for logging in with user name and password used `host=` instead of `host_url=`.
+
+### Added
+
+- A warning when a KItem is created with a client that is authenticated with a service account, since the service account will own the KItem.
+- `Configuration.uses_service_account`.
+
+---
+
 ## [5.1.0] - 2026-12-06
 
 For DSMS 5.1. The semantic schema data and `populate_schema()` need a DSMS 5.1 backend; see below.

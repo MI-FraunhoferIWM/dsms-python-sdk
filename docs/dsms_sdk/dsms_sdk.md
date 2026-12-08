@@ -131,7 +131,7 @@ You need to authenticate yourself to connect with dsms using the `dsms-sdk` Pyth
        dsms_username = input("Enter your username: ")
        dsms_password = getpass.getpass("Enter your password: ")
 
-       dsms = DSMS(host=dsms_host, username=dsms_username, password=dsms_password)
+       dsms = DSMS(host_url=dsms_host, username=dsms_username, password=dsms_password)
       ```
 
     **c. Using Frontend and get token**:
