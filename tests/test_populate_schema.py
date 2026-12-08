@@ -199,3 +199,76 @@ def test_login_page_is_not_taken_for_the_schema_file():
 
     with pytest.raises(requests.HTTPError, match="web page"):
         _get_schema_file(SCHEMA_FILE)
+
+
+# -- DSMS.get_schema_file: the public way to read a schema file ---------------
+
+GITHUB_SCHEMA = (
+    "https://github.com/org/schemas/blob/v1/x/specs/schema.oold.yaml"
+)
+
+
+@responses.activate
+def test_get_schema_file_reads_through_dsms(custom_address):
+    dsms_client = _client(custom_address)
+    responses.add(responses.GET, _route(custom_address), body="a: 1")
+
+    assert dsms_client.get_schema_file(GITHUB_SCHEMA) == "a: 1"
+    assert responses.calls[-1].request.params == {"url": GITHUB_SCHEMA}
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        (
+            GITHUB_SCHEMA,
+            "https://github.com/org/schemas/blob/v1/x/specs/schema.simplified.json",
+        ),
+        (
+            SCHEMA_FILE,
+            "https://gitlab.example.org/group/schemas/-/raw/main/x/specs/schema.simplified.json",
+        ),
+        (
+            "https://github.com/org/schemas/blob/v1/x/specs/",
+            "https://github.com/org/schemas/blob/v1/x/specs/schema.simplified.json",
+        ),
+        (
+            "https://github.com/org/schemas/blob/v1/x",
+            "https://github.com/org/schemas/blob/v1/x/specs/schema.simplified.json",
+        ),
+    ],
+    ids=["github-blob", "gitlab-raw", "specs-folder", "schema-folder"],
+)
+def test_get_schema_file_reads_another_file_of_the_folder(
+    custom_address, url, expected
+):
+    dsms_client = _client(custom_address)
+    responses.add(responses.GET, _route(custom_address), body="{}")
+
+    assert dsms_client.get_schema_file(url, "schema.simplified.json") == "{}"
+    assert responses.calls[-1].request.params == {"url": expected}
+
+
+@pytest.mark.parametrize("file_name", ["", "../secret.yaml", "a/b.json", ".."])
+def test_get_schema_file_takes_only_a_file_name(file_name):
+    from dsms.knowledge.semantics import _specs_file_url
+
+    with pytest.raises(ValueError, match="Not a file name"):
+        _specs_file_url(GITHUB_SCHEMA, file_name)
+
+
+@responses.activate
+def test_get_schema_file_reports_a_missing_file(custom_address):
+    import requests
+
+    dsms_client = _client(custom_address)
+    responses.add(
+        responses.GET,
+        _route(custom_address),
+        json={"detail": "File not found in the schema source"},
+        status=404,
+    )
+
+    with pytest.raises(requests.HTTPError, match="File not found"):
+        dsms_client.get_schema_file(GITHUB_SCHEMA, "missing.json")
