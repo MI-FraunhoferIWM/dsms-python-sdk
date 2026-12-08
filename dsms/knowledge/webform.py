@@ -135,7 +135,7 @@ class WebformMeasurementUnit(BaseWebformModel):
     )
 
     @model_validator(mode="after")
-    def check_measurement_unit(cls, self) -> "MeasurementUnit":
+    def check_measurement_unit(self) -> "WebformMeasurementUnit":
         """
         Validate and convert IRI and namespace fields to AnyUrl type.
 
@@ -346,7 +346,7 @@ class MeasurementUnit(BaseWebformModel):
         return str(self)
 
     @model_validator(mode="after")
-    def check_measurement_unit(cls, self) -> "MeasurementUnit":
+    def check_measurement_unit(self) -> "MeasurementUnit":
         """
         Validate and convert IRI and namespace fields to AnyUrl type.
 
