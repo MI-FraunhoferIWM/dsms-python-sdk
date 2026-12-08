@@ -58,6 +58,104 @@ def _to_raw_specs_url(url: str) -> str:
     return url
 
 
+# Route of the knowledge-type service that serves schema files; it reads
+# private schema repositories with the token of the registered git source.
+_SCHEMA_FILE_ROUTE = "api/knowledge-type/git-sources/schema-file"
+# Start of the route's answer for a file that is missing or not public. Any
+# other 404 comes from a DSMS without the route: "Git source not found" (it
+# matches /git-sources/{id}) or "Not Found" (no git-sources router at all);
+# the file is then fetched directly.
+_FILE_NOT_FOUND = "File not found"
+
+
+def _response_detail(response: requests.Response) -> Optional[str]:
+    try:
+        detail = response.json().get("detail")
+    except Exception:
+        return None
+    return detail if isinstance(detail, str) else None
+
+
+def _get_schema_file(
+    url: str, dsms=None, missing_ok: bool = False
+) -> Optional[str]:
+    """Text of one schema file (``schema.oold.yaml``, transform, ...).
+
+    With *dsms*, the file is read through the knowledge-type service of that
+    DSMS instance, which can read private schema repositories (e.g. GitLab)
+    with the token of the registered git source. Without *dsms*, or when the
+    instance has no such route (older DSMS versions), the file is fetched
+    directly, as before.
+
+    Returns ``None`` for a missing file when *missing_ok* is set.
+
+    Raises:
+        requests.HTTPError: If the file cannot be fetched, or a web page came
+            back instead of the file (login page of a private repository).
+    """
+    note = ""
+    if dsms is not None:
+        from dsms.core.utils import _perform_request
+
+        try:
+            # retry=False: the route needs no login, so a 401 (the
+            # /git-sources/{id} route of an older DSMS) must not warn about
+            # the token or trigger a new login.
+            response = _perform_request(
+                dsms,
+                _SCHEMA_FILE_ROUTE,
+                "get",
+                retry=False,
+                params={"url": url},
+            )
+        except requests.RequestException as exc:
+            logger.debug("DSMS could not provide %s: %s", url, exc)
+            response = None
+        if response is not None:
+            if response.status_code == 200:
+                return response.text
+            detail = _response_detail(response)
+            if (
+                response.status_code == 404
+                and detail
+                and detail.startswith(_FILE_NOT_FOUND)
+            ):
+                if missing_ok:
+                    return None
+                raise requests.HTTPError(f"{url}: {detail}", response=response)
+            # The route needs no login and answers a missing file as above:
+            # other 401/403/404 answers come from a DSMS without the route.
+            if detail and response.status_code not in (401, 403, 404):
+                note = f" DSMS could not provide it either: {detail}"
+            logger.debug(
+                "DSMS could not provide %s (HTTP %s); fetching it directly",
+                url,
+                response.status_code,
+            )
+
+    raw_url = _to_raw_url(url)
+    response = requests.get(raw_url, timeout=30)
+    if response.status_code == 404 and missing_ok:
+        return None
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        if not note:
+            raise
+        raise requests.HTTPError(f"{exc}.{note}", response=response) from exc
+    content_type = response.headers.get("Content-Type", "")
+    start = response.text.lstrip()[:20].lower()
+    if "text/html" in content_type or start.startswith(
+        ("<!doctype html", "<html")
+    ):
+        raise requests.HTTPError(
+            f"{raw_url} returned a web page instead of the schema file "
+            f"(is the repository private?).{note}",
+            response=response,
+        )
+    return response.text
+
+
 # ---------------------------------------------------------------------------
 # IRI / @context helpers
 # ---------------------------------------------------------------------------
@@ -545,7 +643,7 @@ def _flatten_object_to_entries(
 
 
 def _resolve_schema_refs(
-    schema: Dict[str, Any], schema_url: str
+    schema: Dict[str, Any], schema_url: str, dsms=None
 ) -> Dict[str, Any]:
     """Recursively resolve ``allOf: [$ref: ...]`` entries by fetching and merging.
 
@@ -568,18 +666,17 @@ def _resolve_schema_refs(
         resolved_url = _to_raw_url(urljoin(schema_url, ref))
         logger.debug("Resolving $ref: %s", resolved_url)
         try:
-            resp = requests.get(resolved_url, timeout=30)
-            resp.raise_for_status()
+            text = _get_schema_file(resolved_url, dsms)
             base = (
-                _yaml.safe_load(resp.text)
+                _yaml.safe_load(text)
                 if resolved_url.endswith((".yaml", ".yml"))
-                else __import__("json").loads(resp.text)
+                else __import__("json").loads(text)
             )
         except Exception as exc:
             logger.warning("Failed to resolve $ref %s: %s", resolved_url, exc)
             continue
 
-        base = _resolve_schema_refs(base, resolved_url)
+        base = _resolve_schema_refs(base, resolved_url, dsms)
 
         # Merge: base provides defaults, extending schema wins per-key
         merged["@context"] = {
@@ -763,7 +860,7 @@ def _parse_oold_schema_to_webform(
 
 
 def schema_to_oold(
-    schema_url: str, input_data: Dict[str, Any]
+    schema_url: str, input_data: Dict[str, Any], dsms=None
 ) -> Dict[str, Any]:
     """Apply the simplified→OO-LD JSONata transform and return the OO-LD dict.
 
@@ -774,6 +871,8 @@ def schema_to_oold(
     Args:
         schema_url: URL from the ktype spec's ``semantic_schemas[].url`` field.
         input_data: Simplified input dict.
+        dsms: DSMS instance; when given, the transform is read through its
+            knowledge-type service (private schema repositories).
 
     Returns:
         OO-LD ontology dict (NOT the webform format).
@@ -793,17 +892,16 @@ def schema_to_oold(
     specs_url = _to_raw_specs_url(schema_url)
     transform_url = f"{specs_url}/transform.simplified.jsonata"
     logger.debug("Fetching JSONata transform from %s", transform_url)
-    response = requests.get(transform_url, timeout=30)
+    transform = _get_schema_file(transform_url, dsms, missing_ok=True)
 
-    if response.status_code == 404:
+    if transform is None:
         logger.debug(
             "No simplified transform at %s — passing input through",
             transform_url,
         )
         return input_data
 
-    response.raise_for_status()
-    return Jsonata(response.text).evaluate(input_data)
+    return Jsonata(transform).evaluate(input_data)
 
 
 def schema_to_webform(
@@ -854,13 +952,10 @@ def schema_to_webform(
     )
     raw_url = _to_raw_url(schema_url)
     logger.debug("Fetching OO-LD schema from %s", raw_url)
-    resp = requests.get(raw_url, timeout=30)
-    resp.raise_for_status()
-
-    schema = _yaml.safe_load(resp.text)
-    schema = _resolve_schema_refs(schema, raw_url)
+    schema = _yaml.safe_load(_get_schema_file(raw_url, dsms))
+    schema = _resolve_schema_refs(schema, raw_url, dsms)
 
     # Get OO-LD values (keys aligned with schema property names)
-    oold_doc = schema_to_oold(schema_url, input_data)
+    oold_doc = schema_to_oold(schema_url, input_data, dsms)
 
     return _parse_oold_schema_to_webform(schema, oold_doc, dsms)

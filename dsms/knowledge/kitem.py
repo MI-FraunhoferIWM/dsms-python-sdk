@@ -935,7 +935,8 @@ class KItem(KItemCompactedModel):
         Raises:
             ValueError: If *schema_id* is not listed in the k-type spec, or if
                 the k-type has no v2 spec.
-            RuntimeError: If the schema cannot be fetched or the transform fails.
+            requests.HTTPError: If a schema file cannot be fetched.
+            RuntimeError: If the transform fails.
         """
         from dsms.knowledge.semantics import schema_to_oold
 
@@ -959,7 +960,7 @@ class KItem(KItemCompactedModel):
                 f"'{self.ktype_id}'. Available schema IDs: {valid}"
             )
 
-        oold_doc = schema_to_oold(schema_ref.url, input_data)
+        oold_doc = schema_to_oold(schema_ref.url, input_data, dsms=self.dsms)
 
         new_entry = KItemSchemaData(schema_id=schema_id, content=oold_doc)
 
