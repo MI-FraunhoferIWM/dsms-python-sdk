@@ -9,26 +9,16 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-
-- Schema files (`schema.oold.yaml`, its `allOf` parents and `transform.simplified.jsonata`) used by `KItem.populate_schema()` are read through the knowledge-type service of the DSMS instance (`api/knowledge-type/git-sources/schema-file`). It reads schemas in private repositories (e.g. GitLab) with the token of the registered git source, so their k-types work from the SDK too. DSMS instances without that route are handled as before: the file is fetched directly. `schema_to_oold()`, `schema_to_webform()` take an optional `dsms` argument for this.
-
 ### Fixed
 
 - A web page returned instead of a schema file (the login page of a private repository) raises a clear `requests.HTTPError` instead of a YAML `ScannerError`.
-
----
-
-## [Unreleased]
-
-### Fixed
-
 - A token passed to `DSMS(token=...)` or `Configuration(token=...)` now wins over credentials from the environment. Before, service account credentials from the environment always took precedence, including `KEYCLOAK_CLIENT_ID`/`KEYCLOAK_CLIENT_SECRET`, which the DSMS services set for their own service account. A script or app that passed a user's token in such an environment acted as the service account, and the KItems it created were owned by the service account. Credentials passed as arguments together with a token keep their priority over the token.
 - `DSMS(client_id=..., client_secret=..., realm=...)` works. Before, these fields could only be passed under their environment names (e.g. `DSMS_CLIENT_ID=...`), and their field names failed with "Extra inputs are not permitted".
 - The docs example for logging in with user name and password used `host=` instead of `host_url=`.
 
 ### Added
 
+- Schema files (`schema.oold.yaml`, its `allOf` parents and `transform.simplified.jsonata`) used by `KItem.populate_schema()` are read through the knowledge-type service of the DSMS instance (`api/knowledge-type/git-sources/schema-file`). It reads schemas in private repositories (e.g. GitLab) with the token of the registered git source, so their k-types work from the SDK too. DSMS instances without that route are handled as before: the file is fetched directly. `schema_to_oold()`, `schema_to_webform()` take an optional `dsms` argument for this.
 - A warning when a KItem is created with a client that is authenticated with a service account, since the service account will own the KItem.
 - `Configuration.uses_service_account`.
 

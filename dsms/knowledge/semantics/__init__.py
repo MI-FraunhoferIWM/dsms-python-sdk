@@ -61,8 +61,11 @@ def _to_raw_specs_url(url: str) -> str:
 # Route of the knowledge-type service that serves schema files; it reads
 # private schema repositories with the token of the registered git source.
 _SCHEMA_FILE_ROUTE = "api/knowledge-type/git-sources/schema-file"
-# Answer of DSMS versions without that route (it matches /git-sources/{id}).
-_NO_SCHEMA_FILE_ROUTE = "Git source not found"
+# Start of the route's answer for a file that is missing or not public. Any
+# other 404 comes from a DSMS without the route: "Git source not found" (it
+# matches /git-sources/{id}) or "Not Found" (no git-sources router at all);
+# the file is then fetched directly.
+_FILE_NOT_FOUND = "File not found"
 
 
 def _response_detail(response: requests.Response) -> Optional[str]:
@@ -95,8 +98,15 @@ def _get_schema_file(
         from dsms.core.utils import _perform_request
 
         try:
+            # retry=False: the route needs no login, so a 401 (the
+            # /git-sources/{id} route of an older DSMS) must not warn about
+            # the token or trigger a new login.
             response = _perform_request(
-                dsms, _SCHEMA_FILE_ROUTE, "get", params={"url": url}
+                dsms,
+                _SCHEMA_FILE_ROUTE,
+                "get",
+                retry=False,
+                params={"url": url},
             )
         except requests.RequestException as exc:
             logger.debug("DSMS could not provide %s: %s", url, exc)
@@ -108,12 +118,14 @@ def _get_schema_file(
             if (
                 response.status_code == 404
                 and detail
-                and detail != _NO_SCHEMA_FILE_ROUTE
+                and detail.startswith(_FILE_NOT_FOUND)
             ):
                 if missing_ok:
                     return None
                 raise requests.HTTPError(f"{url}: {detail}", response=response)
-            if detail and detail != _NO_SCHEMA_FILE_ROUTE:
+            # The route needs no login and answers a missing file as above:
+            # other 401/403/404 answers come from a DSMS without the route.
+            if detail and response.status_code not in (401, 403, 404):
                 note = f" DSMS could not provide it either: {detail}"
             logger.debug(
                 "DSMS could not provide %s (HTTP %s); fetching it directly",
@@ -125,7 +137,12 @@ def _get_schema_file(
     response = requests.get(raw_url, timeout=30)
     if response.status_code == 404 and missing_ok:
         return None
-    response.raise_for_status()
+    try:
+        response.raise_for_status()
+    except requests.HTTPError as exc:
+        if not note:
+            raise
+        raise requests.HTTPError(f"{exc}.{note}", response=response) from exc
     content_type = response.headers.get("Content-Type", "")
     start = response.text.lstrip()[:20].lower()
     if "text/html" in content_type or start.startswith(
