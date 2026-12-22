@@ -32,7 +32,11 @@ from requests import Response
 
 from dsms.core.logging import handler  # isort:skip
 
-from dsms.core.utils import _name_to_camel, _perform_request  # isort:skip
+from dsms.core.utils import (  # isort:skip
+    _error_text,
+    _name_to_camel,
+    _perform_request,
+)
 
 from dsms.knowledge.search import SearchResult, KItemListModel  # isort:skip^
 
@@ -219,7 +223,8 @@ def _create_new_ktype(ktype: "KType") -> None:
     )
     if not response.ok:
         raise ValueError(
-            f"KType with id `{ktype.id}` could not be created in DSMS: {response.text}`"
+            f"KType with id `{ktype.id}` could not be created in DSMS: "
+            f"{_error_text(response)}"
         )
 
 
@@ -269,7 +274,8 @@ def _update_ktype(dsms: "DSMS", ktype: "KType") -> Response:
     )
     if not response.ok:
         raise ValueError(
-            f"KType with uuid `{ktype.id}` could not be updated in DSMS: {response.text}`"
+            f"KType with id `{ktype.id}` could not be updated in DSMS: "
+            f"{_error_text(response)}"
         )
 
     return response
@@ -918,7 +924,7 @@ def _list_ktypes_full(dsms: "DSMS") -> List[Dict[str, Any]]:
     """GET /api/knowledge-type/ — list all KTypes with spec."""
     response = _perform_request(dsms, f"{_KTYPE_BASE}/", "get")
     if not response.ok:
-        raise ValueError(f"Failed to list ktypes: {response.text}")
+        raise ValueError(f"Failed to list ktypes: {_error_text(response)}")
     return response.json()
 
 
@@ -927,7 +933,7 @@ def _get_ktype_full(dsms: "DSMS", ktype_id: str) -> Dict[str, Any]:
     response = _perform_request(dsms, f"{_KTYPE_BASE}/{ktype_id}", "get")
     if not response.ok:
         raise ValueError(
-            f"Failed to fetch ktype `{ktype_id}`: {response.text}"
+            f"Failed to fetch ktype `{ktype_id}`: {_error_text(response)}"
         )
     return response.json()
 
@@ -936,7 +942,7 @@ def _create_ktype(dsms: "DSMS", payload: Dict[str, Any]) -> Dict[str, Any]:
     """POST /api/knowledge-type/ — create a KType."""
     response = _perform_request(dsms, f"{_KTYPE_BASE}/", "post", json=payload)
     if not response.ok:
-        raise ValueError(f"Failed to create ktype: {response.text}")
+        raise ValueError(f"Failed to create ktype: {_error_text(response)}")
     return response.json()
 
 
@@ -949,7 +955,7 @@ def _update_ktype_spec(
     )
     if not response.ok:
         raise ValueError(
-            f"Failed to update ktype `{ktype_id}`: {response.text}"
+            f"Failed to update ktype `{ktype_id}`: {_error_text(response)}"
         )
     return response.json()
 
@@ -959,7 +965,7 @@ def _delete_ktype_by_id(dsms: "DSMS", ktype_id: str) -> None:
     response = _perform_request(dsms, f"{_KTYPE_BASE}/{ktype_id}", "delete")
     if not response.ok:
         raise ValueError(
-            f"Failed to delete ktype `{ktype_id}`: {response.text}"
+            f"Failed to delete ktype `{ktype_id}`: {_error_text(response)}"
         )
 
 
@@ -970,7 +976,7 @@ def _restore_ktype_stash(dsms: "DSMS", ktype_id: str) -> Dict[str, Any]:
     )
     if not response.ok:
         raise ValueError(
-            f"Failed to restore stash for ktype `{ktype_id}`: {response.text}"
+            f"Failed to restore stash for ktype `{ktype_id}`: {_error_text(response)}"
         )
     return response.json()
 
@@ -982,7 +988,7 @@ def _export_ktype(dsms: "DSMS", ktype_id: str) -> str:
     )
     if not response.ok:
         raise ValueError(
-            f"Failed to export ktype `{ktype_id}`: {response.text}"
+            f"Failed to export ktype `{ktype_id}`: {_error_text(response)}"
         )
     return response.text
 

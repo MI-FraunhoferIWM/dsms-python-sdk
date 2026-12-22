@@ -93,6 +93,32 @@ def _perform_request(
     return response
 
 
+def _error_text(response: Response) -> str:
+    """Readable text of an error response. FastAPI sends a string, or for
+    invalid input a list such as
+    `[{"loc": ["body", "name"], "msg": "Value error, needs a capital letter"}]`,
+    which becomes `name: needs a capital letter`."""
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError):
+        return response.text
+    if isinstance(detail, str) and detail:
+        return detail
+    if isinstance(detail, list) and detail:
+        problems = []
+        for problem in detail:
+            if not isinstance(problem, dict):
+                problems.append(str(problem))
+                continue
+            field = ".".join(
+                str(part) for part in problem.get("loc", []) if part != "body"
+            )
+            message = str(problem.get("msg", "")).removeprefix("Value error, ")
+            problems.append(f"{field}: {message}" if field else message)
+        return "; ".join(problems)
+    return response.text
+
+
 def _snake_to_camel(snake_str: str, first_upper=False) -> str:
     """Convert a snare-cases string to a camel-cased string.
     Optionally, the first letter can be lowered."""
