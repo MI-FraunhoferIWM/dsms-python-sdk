@@ -7,10 +7,13 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased]
+## [5.2.0] - 2026-12-22
+
+For DSMS 5.2. Scripts and notebooks with one client need no changes; programs with several clients should read "The DSMS client" in the SDK docs.
 
 ### Fixed
 
+- Errors from the KType endpoints (create, update, list, get, delete, restore, export) are raised with readable text, e.g. `name: needs a capital letter, e.g. 'Test'`, instead of the raw JSON response.
 - A web page returned instead of a schema file (the login page of a private repository) raises a clear `requests.HTTPError` instead of a YAML `ScannerError`.
 - Several `DSMS` clients in one process no longer share their state. Before, all clients shared one session: `dsms[id]` could return a KItem that another client had loaded, without a permission check, and lazy loads (attachments, data frames, linked KItems, apps, avatars) and commits used the client created last, so in a service with one client per user token a request could run with another user's token. Now each client has its own session, and SDK objects keep using the client they were loaded with.
 - Importing the SDK no longer shows Pydantic deprecation warnings. Three model validators (`AppConfig`, `MeasurementUnit`, `WebformMeasurementUnit`) used the form with `cls` and the model as arguments, which Pydantic deprecated in 2.12 and will not accept in 3.0. They are instance methods now and behave as before.
