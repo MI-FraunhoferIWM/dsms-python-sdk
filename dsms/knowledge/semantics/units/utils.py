@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-from dsms.core.session import Session
+from dsms.core.session import active_dsms
 
 from .base import BaseUnitSparqlQuery
 from .conversion import (
@@ -99,7 +99,7 @@ def get_property_unit(
     """
 
     if not measurement_unit:
-        units_sparql_object = Session.dsms.config.units_sparql_object
+        units_sparql_object = active_dsms().config.units_sparql_object
         if not issubclass(units_sparql_object, BaseUnitSparqlQuery):
             raise TypeError(
                 f"´{units_sparql_object}´ must be a subclass of `{BaseUnitSparqlQuery}`"

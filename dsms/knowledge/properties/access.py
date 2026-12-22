@@ -5,7 +5,7 @@ from typing import Dict, List, Literal
 
 from pydantic import BaseModel, Field, field_serializer, field_validator
 
-from dsms.core.session import Session
+from dsms.core.session import active_dsms
 from dsms.knowledge.utils import print_model
 
 
@@ -150,7 +150,7 @@ class KItemAccessProperties(BaseModel):
         return print_model(
             self,
             "access_properties",
-            exclude_extra=Session.dsms.config.hide_properties,
+            exclude_extra=active_dsms().config.hide_properties,
         )
 
     def __repr__(self) -> str:

@@ -10,10 +10,10 @@ def test_kitem_basic(custom_address, get_mock_kitem_ids):
 
     from dsms.core.configuration import Configuration
     from dsms.core.dsms import DSMS
-    from dsms.core.session import Session
+    from dsms.core.session import active_dsms
     from dsms.knowledge.kitem import KItem
 
-    assert Session.dsms is None
+    assert active_dsms(required=False) is None
 
     with pytest.warns(UserWarning, match="No authentication details"):
         dsms = DSMS(host_url=custom_address)
@@ -26,7 +26,7 @@ def test_kitem_basic(custom_address, get_mock_kitem_ids):
 
     assert isinstance(instance.dsms, DSMS)
     assert isinstance(instance.dsms.config, Configuration)
-    assert Session.dsms == instance.dsms
+    assert active_dsms() is instance.dsms
 
 
 @responses.activate
@@ -35,10 +35,10 @@ def test_kitem_config_class(custom_address, get_mock_kitem_ids):
 
     from dsms.core.configuration import Configuration
     from dsms.core.dsms import DSMS
-    from dsms.core.session import Session
+    from dsms.core.session import active_dsms
     from dsms.knowledge.kitem import KItem
 
-    assert Session.dsms is None
+    assert active_dsms(required=False) is None
 
     with pytest.warns(UserWarning, match="No authentication details"):
         config = Configuration(host_url=custom_address)
@@ -52,7 +52,7 @@ def test_kitem_config_class(custom_address, get_mock_kitem_ids):
 
     assert isinstance(instance.dsms, DSMS)
     assert config == instance.dsms.config
-    assert Session.dsms == instance.dsms
+    assert active_dsms() is instance.dsms
 
 
 @responses.activate

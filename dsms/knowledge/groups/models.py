@@ -5,7 +5,7 @@ from typing import List, Optional
 import yaml
 from pydantic import BaseModel, Field
 
-from dsms.core.session import Session
+from dsms.core.session import active_dsms
 
 
 class User(BaseModel):
@@ -33,7 +33,7 @@ class User(BaseModel):
         return print_model(
             self,
             "user",
-            exclude_extra=Session.dsms.config.hide_properties,
+            exclude_extra=active_dsms().config.hide_properties,
         )
 
 
@@ -50,7 +50,7 @@ class UserList(list):
             [
                 dump_model(
                     connection,
-                    exclude_extra=Session.dsms.config.hide_properties,
+                    exclude_extra=active_dsms().config.hide_properties,
                 )
                 for connection in self
             ]
@@ -104,7 +104,7 @@ class GroupList(list):
             [
                 dump_model(
                     g,
-                    exclude_extra=Session.dsms.config.hide_properties,
+                    exclude_extra=active_dsms().config.hide_properties,
                 )
                 for g in self
             ]

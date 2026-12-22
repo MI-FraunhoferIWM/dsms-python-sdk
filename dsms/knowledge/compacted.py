@@ -5,7 +5,6 @@ from typing import List, Optional, Union
 from uuid import UUID, uuid4
 
 from pydantic import (  # isort: skip
-    BaseModel,
     ConfigDict,
     Field,
     ValidationInfo,
@@ -13,12 +12,12 @@ from pydantic import (  # isort: skip
     field_serializer,
 )
 
-from dsms.core.session import Session  # isort: skip
+from dsms.core.session import ClientBoundModel, active_dsms  # isort: skip
 from dsms.knowledge.ktype import KType  # isort: skip
 from dsms.knowledge.utils import _slugify, print_model  # isort: skip
 
 
-class KItemBaseModel(BaseModel):
+class KItemBaseModel(ClientBoundModel):
     """Basic data model for a KItem"""
 
     id: Optional[UUID] = Field(
@@ -77,7 +76,7 @@ class KItemCompactedModel(KItemBaseModel):
                 raise ValueError(
                     "Slug length must have a minimum length of 4."
                 )
-            if Session.dsms.config.individual_slugs:
+            if active_dsms().config.individual_slugs:
                 value += f"-{str(kitem_id).split('-', maxsplit=1)[0]}"
         return value
 
@@ -87,7 +86,8 @@ class KItemCompactedModel(KItemBaseModel):
         """Validate the ktype id of the KItem"""
 
         if isinstance(value, str):
-            ktype = Session.ktypes.get(value)
+            dsms = active_dsms()
+            ktype = dsms.session.ktypes.get(value)
             if not ktype:
                 # KType not in local cache (backend may have >100 KTypes).
                 # Fetch on demand and cache for the rest of this session.
@@ -95,9 +95,9 @@ class KItemCompactedModel(KItemBaseModel):
                 from dsms.knowledge.utils import _get_ktype_full
 
                 try:
-                    ktype_data = _get_ktype_full(Session.dsms, value)
+                    ktype_data = _get_ktype_full(dsms, value)
                     fetched = KTypeModel(**ktype_data)
-                    Session.ktypes[value] = fetched
+                    dsms.session.ktypes[value] = fetched
                     ktype = fetched
                 except Exception as exc:
                     raise TypeError(
@@ -121,7 +121,7 @@ class KItemCompactedModel(KItemBaseModel):
         ktype_id = info.data.get("ktype_id")
 
         if not value:
-            value = Session.ktypes.get(ktype_id)
+            value = active_dsms().session.ktypes.get(ktype_id)
             if not value:
                 raise TypeError(
                     f"KType for `ktype_id={ktype_id}` does not exist."

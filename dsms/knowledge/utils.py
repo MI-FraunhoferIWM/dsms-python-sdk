@@ -8,9 +8,20 @@ import re
 import string
 import time
 import warnings
+from contextlib import contextmanager
+from contextvars import ContextVar
 from enum import Enum
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Union
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Dict,
+    Iterator,
+    List,
+    Literal,
+    Optional,
+    Union,
+)
 from uuid import UUID
 
 import oyaml as yaml
@@ -25,7 +36,7 @@ from dsms.core.utils import _name_to_camel, _perform_request  # isort:skip
 
 from dsms.knowledge.search import SearchResult, KItemListModel  # isort:skip^
 
-from dsms.core.session import Session  # isort:skip
+from dsms.core.session import active_dsms  # isort:skip
 
 if TYPE_CHECKING:
     from dsms import DSMS
@@ -39,6 +50,27 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 logger.addHandler(handler)
 logger.propagate = False
+
+# Set while KItems are built from data stored in DSMS. Their custom
+# properties may not fit a form that changed since, and must load anyway.
+_from_backend: "ContextVar[bool]" = ContextVar(
+    "dsms_from_backend", default=False
+)
+
+
+@contextmanager
+def _loading_from_backend() -> "Iterator[None]":
+    """Mark KItems built inside the block as data stored in DSMS."""
+    token = _from_backend.set(True)
+    try:
+        yield
+    finally:
+        _from_backend.reset(token)
+
+
+def _is_loading_from_backend() -> bool:
+    return _from_backend.get()
+
 
 FIELDTYPE_TO_XSD = {
     "Text": "string",
@@ -265,8 +297,6 @@ def _get_kitem_list(
     name: Optional[str] = None,
 ) -> "KItemListModel":
     """Get all available KItems from the remote backend."""
-    from dsms.knowledge.kitem import KItem  # isort:skip
-
     params = {"user_id": user_id, "limit": limit, "offset": offset}
     if name is not None:
         params["name"] = name
@@ -282,7 +312,7 @@ def _get_kitem_list(
         )
     payload = response.json()
     kitems = {
-        "kitems": [KItem(**kitem) for kitem in payload["kitems"]],
+        "kitems": [_kitem_from_backend(kitem) for kitem in payload["kitems"]],
         "total_count": payload["total_count"],
     }
     return KItemListModel(**kitems)
@@ -302,8 +332,6 @@ def _get_kitem(
     dsms: "DSMS", uuid: Union[str, UUID], as_json=False, raise_error=True
 ) -> "Optional[Union[Dict[str, Any], KItem]]":
     """Get the KItem for a instance with a certain ID from remote backend"""
-    from dsms import KItem
-
     kitem = None
 
     response = _perform_request(dsms, f"api/knowledge/kitems/{uuid}", "get")
@@ -320,8 +348,16 @@ def _get_kitem(
         if as_json:
             kitem = payload
         else:
-            kitem = KItem(**payload)
+            kitem = _kitem_from_backend(payload)
     return kitem
+
+
+def _kitem_from_backend(payload: "Dict[str, Any]") -> "KItem":
+    """KItem from data stored in DSMS"""
+    from dsms import KItem
+
+    with _loading_from_backend():
+        return KItem(**payload)
 
 
 def _create_new_kitem(kitem: "KItem") -> "Dict[str, Any]":
@@ -710,10 +746,14 @@ def _get_kitem_contexts(
     return differences
 
 
-def _commit(buffers: "Buffers") -> None:
+def _commit(buffers: "Buffers", dsms: "Optional[DSMS]" = None) -> None:
     """Commit the buffers for the
-    created, updated and deleted buffers"""
+    created, updated and deleted buffers.
+
+    `dsms` is the client that commits; defaults to the active client."""
     from dsms import AppConfig, KItem, KType, ProcessSchema
+
+    dsms = dsms or active_dsms()
 
     logger.debug("Committing KItems in buffers. Current buffers:")
     logger.debug("Current Added-buffer: %s", buffers.added)
@@ -778,7 +818,7 @@ def _commit(buffers: "Buffers") -> None:
             raise TypeError(
                 f"Object `{obj}` of type {type(obj)} cannot be committed."
             )
-        if Session.dsms.config.auto_refresh:
+        if dsms.config.auto_refresh:
             obj.refresh()
     for obj in buffers.deleted.values():
         if isinstance(obj, KItem):
@@ -797,8 +837,8 @@ def _commit(buffers: "Buffers") -> None:
             raise TypeError(
                 f"Object `{obj}` of type {type(obj)} cannot be committed or deleted."
             )
-    if Session.dsms.config.auto_refresh and had_ktypes:
-        Session.dsms.refresh_ktypes()
+    if dsms.config.auto_refresh and had_ktypes:
+        dsms.refresh_ktypes()
     logger.debug("Committing successful, clearing buffers.")
 
 
@@ -838,15 +878,16 @@ def _refresh_kitem(kitem: "KItem") -> None:
     # because the pydantic aliases are only regarded during the model instanciation, not
     # during attribute-assignment.
     refreshed = _get_kitem(kitem.dsms, kitem.id, as_json=True)
-    validated = kitem.model_validate(refreshed)
-    for key, value in validated:
-        logger.debug(
-            "Set updated property `%s` for KType with id `%s` after commiting: %s",
-            key,
-            kitem.id,
-            value,
-        )
-        setattr(kitem, key, value)
+    with _loading_from_backend():
+        validated = kitem.model_validate(refreshed)
+        for key, value in validated:
+            logger.debug(
+                "Set updated property `%s` for KType with id `%s` after commiting: %s",
+                key,
+                kitem.id,
+                value,
+            )
+            setattr(kitem, key, value)
     dataframe = _inspect_dataframe(kitem.dsms, kitem.id)
     if dataframe:
         kitem.dataframe = [{"id": kitem.id, **column} for column in dataframe]
@@ -991,7 +1032,7 @@ def _search(
     visibility: Optional[Literal["restricted", "internal", "public"]] = None,
 ) -> "List[SearchResult]":
     """Search for KItems in the remote backend"""
-    from dsms import KItem, KItemCompactedModel
+    from dsms import KItemCompactedModel
 
     if not isinstance(ktypes, list):
         ktypes = [ktypes]
@@ -1034,7 +1075,7 @@ def _search(
                 "kitem": (
                     KItemCompactedModel(**item.get("kitem"))
                     if compact
-                    else KItem(**item.get("kitem"))
+                    else _kitem_from_backend(item.get("kitem"))
                 ),
                 "fuzzy": item.get("fuzzy"),
             }
@@ -1186,9 +1227,9 @@ def _make_avatar(
     return avatar
 
 
-def _get_avatar(kitem_id: UUID) -> Image.Image:
+def _get_avatar(dsms: "DSMS", kitem_id: UUID) -> Image.Image:
     response = _perform_request(
-        Session.dsms, f"api/knowledge/avatar/{kitem_id}", "get"
+        dsms, f"api/knowledge/avatar/{kitem_id}", "get"
     )
     buffer = io.BytesIO(response.content)
     return Image.open(buffer)
@@ -1242,14 +1283,15 @@ def _parent_ktypes(ktype: "KType") -> "List[KType]":
     """The KTypes that `ktype` directly extends, fetched if not cached."""
     from dsms.knowledge.ktype import KType
 
+    dsms = getattr(ktype, "dsms", None) or active_dsms()
     raw = getattr(ktype, "extends", None) or []
     parents = []
     for parent_id in [raw] if isinstance(raw, str) else raw:
         parent_id = _resolve_extends_id(parent_id)
-        parent = Session.ktypes.get(parent_id)
+        parent = dsms.session.ktypes.get(parent_id)
         if parent is None:
             try:
-                parent = KType(**_get_ktype_full(Session.dsms, parent_id))
+                parent = KType(**_get_ktype_full(dsms, parent_id))
             except Exception as exc:  # pylint: disable=broad-except
                 logger.warning(
                     "Could not fetch parent KType `%s` of `%s`; its fields "
@@ -1259,7 +1301,7 @@ def _parent_ktypes(ktype: "KType") -> "List[KType]":
                     exc,
                 )
                 continue
-            Session.ktypes[parent_id] = parent
+            dsms.session.ktypes[parent_id] = parent
         parents.append(parent)
     return parents
 

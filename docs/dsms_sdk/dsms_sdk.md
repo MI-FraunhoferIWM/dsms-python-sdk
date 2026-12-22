@@ -164,9 +164,78 @@ You need to authenticate yourself to connect with dsms using the `dsms-sdk` Pyth
       DSMS_TOKEN = {YOUR_COPIED_TOKEN}
       ```
 
+      A copied token expires after some time; see [When your token expires](#when-your-token-expires).
+
 ```{important}
 Please also note the [priority rules for authentication](dsms_config_schema.md#authentication-priority-rules).
 ```
+
+### The DSMS client
+
+The object you create with `DSMS(...)` is your client: the connection to one DSMS instance with one login.
+
+```python
+from dsms import DSMS
+
+dsms = DSMS(env=".env")
+```
+
+Everything you load or create with the SDK belongs to a client:
+
+* KItems from `dsms[...]`, `dsms.search(...)` or `dsms.get_kitems(...)`, and the KTypes in `dsms.ktypes`, belong to the client you got them from.
+* Whatever these objects load later, such as attachments, data frames, linked KItems, avatars or apps, is loaded with the same client and its login.
+* New objects you create yourself, such as `KItem(...)`, belong to the client you created last.
+
+A script or notebook with one client needs nothing else: you never have to pass the client to an object.
+
+#### When your token expires
+
+If you log in with user name and password, or with a service account, the SDK fetches a new token by itself. A token copied from the web UI expires after some time. Copy a new one and give it to your client:
+
+```python
+dsms.set_token("{YOUR_NEW_TOKEN}")
+```
+
+The KItems you already loaded use the new token right away. Don't create a new client for this: your KItems stay with the client they were loaded with, so they would keep using the expired token.
+
+#### Several clients in one program
+
+A program can hold several clients at once, for example a dashboard that serves several users with one client per user token, or a script that copies KItems between two DSMS instances. Each client keeps its own state: the KItems it loaded, its KTypes and the objects staged for its next commit. Nothing is shared between clients.
+
+```python
+from dsms import DSMS
+
+def handle_request(token: str, kitem_id: str):
+    dsms = DSMS(host_url="https://stahldigital.materials-data.space", token=token)
+    kitem = dsms[kitem_id]                     # loaded with this user's token
+    content = kitem.attachments[0].download()  # also with this user's token
+    ...
+```
+
+Three rules apply when you hold several clients:
+
+* Objects loaded through a client always use that client, also after you created other clients.
+* A new `KItem(...)` or `AppConfig(...)` belongs to the client created last. To choose another one, pass it as `dsms=`:
+
+  ```python
+  alice = DSMS(host_url=..., token=alice_token)
+  bob = DSMS(host_url=..., token=bob_token)
+
+  KItem(name="report", ktype_id="dataset")              # belongs to bob, created last
+  KItem(name="report", ktype_id="dataset", dsms=alice)  # belongs to alice
+  ```
+
+* `alice.add(kitem)` and `alice.delete(kitem)` stage the object on `alice` and move it to `alice` if it belonged to another client. `alice.commit()` commits only what was staged on `alice`, with her token.
+
+Creating a client fetches all KTypes of the instance. A service should therefore keep one client per user rather than creating one per request, or pass `auto_fetch_ktypes=False`; KTypes are then fetched when they are first needed.
+
+#### Upgrading from SDK 5.1 and earlier
+
+Up to SDK 5.1, all clients in a program shared one session. Scripts and notebooks with one client work unchanged. With several clients, or with code that uses the session directly, note these differences:
+
+* `Session.dsms`, `Session.kitems`, `Session.ktypes` and `Session.buffers` from `dsms.core.session` are deprecated and refer to the client created last. Use `dsms.session.kitems`, `dsms.session.ktypes` and `dsms.buffers` of your client.
+* Creating another client no longer moves the objects you already loaded to it. To renew an expired token, use `dsms.set_token(...)`.
+* `commit()` commits only the objects staged on that client. Before, it also committed objects that had been staged on another client.
 
 Now you are ready to use dsms-sdk. Do check out the tutorials section to try out some basic examples on how to use dsms-sdk.
 

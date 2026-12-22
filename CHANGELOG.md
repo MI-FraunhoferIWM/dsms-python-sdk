@@ -11,15 +11,40 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A web page returned instead of a schema file (the login page of a private repository) raises a clear `requests.HTTPError` instead of a YAML `ScannerError`.
+- Several `DSMS` clients in one process no longer share their state. Before, all clients shared one session: `dsms[id]` could return a KItem that another client had loaded, without a permission check, and lazy loads (attachments, data frames, linked KItems, apps, avatars) and commits used the client created last, so in a service with one client per user token a request could run with another user's token. Now each client has its own session, and SDK objects keep using the client they were loaded with.
 - Importing the SDK no longer shows Pydantic deprecation warnings. Three model validators (`AppConfig`, `MeasurementUnit`, `WebformMeasurementUnit`) used the form with `cls` and the model as arguments, which Pydantic deprecated in 2.12 and will not accept in 3.0. They are instance methods now and behave as before.
 - A token passed to `DSMS(token=...)` or `Configuration(token=...)` now wins over credentials from the environment. Before, service account credentials from the environment always took precedence, including `KEYCLOAK_CLIENT_ID`/`KEYCLOAK_CLIENT_SECRET`, which the DSMS services set for their own service account. A script or app that passed a user's token in such an environment acted as the service account, and the KItems it created were owned by the service account. Credentials passed as arguments together with a token keep their priority over the token.
 - `DSMS(client_id=..., client_secret=..., realm=...)` works. Before, these fields could only be passed under their environment names (e.g. `DSMS_CLIENT_ID=...`), and their field names failed with "Extra inputs are not permitted".
 - The docs example for logging in with user name and password used `host=` instead of `host_url=`.
+- KItems whose custom properties do not fit the current form of their KType load again. Before, a KItem with e.g. a select value that is no longer an option could not be loaded at all with strict validation, the default, so it could not be read or repaired with the SDK. Now such a property is kept as stored in DSMS and causes a warning; values you set in the SDK are still checked.
+- Changing one custom property, e.g. `kitem.custom_properties.Width = 1`, is checked against the form of the KType, as when the KItem is created. Before, only creating a KItem or replacing all its custom properties was checked, and any value could be set this way. An invalid value raises a `ValueError` and the previous value is kept.
+- KItems and KTypes that use a widget type this SDK version does not know, e.g. one added to DSMS later, load and can be created. Before, they failed to load. The values of such custom properties are not checked, which causes a warning.
 
 ### Added
 
+- Schema files (`schema.oold.yaml`, its `allOf` parents and `transform.simplified.jsonata`) used by `KItem.populate_schema()` are read through the knowledge-type service of the DSMS instance (`api/knowledge-type/git-sources/schema-file`). It reads schemas in private repositories (e.g. GitLab) with the token of the registered git source, so their k-types work from the SDK too. DSMS instances without that route are handled as before: the file is fetched directly. `schema_to_oold()`, `schema_to_webform()` take an optional `dsms` argument for this.
+- `DSMS.get_schema_file(url, file_name=None)` returns the text of a semantic schema file, read through the DSMS instance like the files of `populate_schema()`. With `file_name`, it reads another file of the same `specs/` folder, e.g. `schema.simplified.json` next to the `schema.oold.yaml` of a k-type. Apps that may only reach DSMS can read schemas this way.
+- `KItem(..., dsms=client)` and `AppConfig(..., dsms=client)` to create an object for a given client.
+- `DSMS.set_token()`: use a new access token, for example when the token copied from the web UI has expired. Objects loaded with the client use it right away, so there is no need to create a new client and load them again. Objects keep the client they were loaded with, so a new client would not help them.
 - A warning when a KItem is created with a client that is authenticated with a service account, since the service account will own the KItem.
 - `Configuration.uses_service_account`.
+
+### Changed
+
+- See "The DSMS client" in the SDK docs for how objects belong to clients and for upgrading notes.
+- New objects belong to the client passed as `dsms=`, else to the client whose method creates them, else to the client created last in the current thread or task, else to the client created last in the process. Scripts and notebooks with one client work as before.
+- `dsms.add()` and `dsms.delete()` bind the object to that client, so the commit uses it.
+- When DSMS rejects a token (401) and the client has no credentials to log in again (only a token), the SDK warns and points to `DSMS.set_token()` instead of retrying the request with the same token.
+
+### Deprecated
+
+- `strict_validation` (`DSMS_STRICT_VALIDATION`). It was needed to load KItems whose custom properties no longer fit their form, which now works without it. Setting it to `False` still skips the checks of custom properties when you create a KItem, warns, and will be removed in 6.0. Turning it off also no longer warns for every custom property.
+- Class-level access to `Session.dsms`, `Session.kitems`, `Session.ktypes` and `Session.buffers`. It refers to the active client and emits a `DeprecationWarning`. Use `dsms.session` of your client.
+
+### Removed
+
+- The class attributes `Buffers.added` and `Buffers.deleted`; buffers belong to a client now (`dsms.buffers`).
 
 ---
 

@@ -8,7 +8,6 @@ inherited field has to keep the relation mapping of its parent's form.
 import pytest
 import responses
 
-from dsms.core.session import Session
 from dsms.knowledge.ktype import KType
 from dsms.knowledge.webform import Entry
 
@@ -56,7 +55,7 @@ SPECIMEN = {
 
 
 @pytest.fixture
-def ktypes(monkeypatch):
+def ktypes(dsms):
     process = KType(
         id="process", name="Process", custom_properties=PROCESS_FORM
     )
@@ -66,10 +65,8 @@ def ktypes(monkeypatch):
         custom_properties=TENSILE_TEST_FORM,
         spec={"ktype_id": "tensile-test", "extends": "process"},
     )
-    monkeypatch.setattr(
-        Session,
-        "ktypes",
-        {"process": process, "tensile-test": tensile_test},
+    dsms.session.ktypes.update(
+        {"process": process, "tensile-test": tensile_test}
     )
     return tensile_test
 
@@ -116,11 +113,11 @@ def test_a_section_of_the_child_replaces_the_parents(ktypes):
     ]
 
 
-def test_the_ancestors_of_the_parents_are_inherited_too(ktypes, monkeypatch):
+def test_the_ancestors_of_the_parents_are_inherited_too(ktypes, dsms):
     from dsms.knowledge.utils import _inherited_custom_properties
 
     middle = KType(id="test", name="Test", extends="process")
-    Session.ktypes["test"] = middle
+    dsms.session.ktypes["test"] = middle
     ktypes.extends = ["../test/specs/k-type.spec.yaml"]
 
     form = _inherited_custom_properties(ktypes)

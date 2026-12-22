@@ -45,6 +45,8 @@ extensions = [
 
 master_doc = "index"
 myst_enable_extensions = ["colon_fence"]
+# Anchors for headings up to level 4, for links like `page.md#some-heading`
+myst_heading_anchors = 4
 
 plantuml = "java -jar lib/plantuml.jar"
 plantuml_output_format = "svg_img"

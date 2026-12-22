@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 import requests
 from rdflib import Graph
 
-from dsms.core.session import Session
+from dsms.core.session import active_dsms
 
 
 def _is_valid_url(url: str) -> bool:
@@ -121,11 +121,12 @@ def _get_factor_from_uri(uri: str) -> int:
 
 @lru_cache
 def _get_qudt_graph(ontology_ref: str) -> Graph:
-    url = getattr(Session.dsms.config, ontology_ref)
-    encoding = Session.dsms.config.encoding
+    config = active_dsms().config
+    url = getattr(config, ontology_ref)
+    encoding = config.encoding
     graph = Graph()
 
-    response = requests.get(url, timeout=Session.dsms.config.request_timeout)
+    response = requests.get(url, timeout=config.request_timeout)
     if response.status_code != 200:
         raise RuntimeError(
             f"Could not download QUDT ontology. Please check URI: {url}"

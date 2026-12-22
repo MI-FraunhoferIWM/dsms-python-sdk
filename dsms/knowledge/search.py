@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Generator, List, Union
 import oyaml as yaml
 from pydantic import BaseModel, Field, model_serializer
 
-from dsms.core.session import Session
+from dsms.core.session import active_dsms
 
 if TYPE_CHECKING:
     from dsms import KItem, KItemCompactedModel
@@ -32,7 +32,7 @@ class KItemSearchResult(BaseModel):
             {
                 "kitem": dump_model(
                     self.kitem,
-                    exclude_extra=Session.dsms.config.hide_properties,
+                    exclude_extra=active_dsms().config.hide_properties,
                 ),
                 "fuzzy": self.fuzzy,
             }
@@ -91,7 +91,7 @@ class SearchResult(BaseModel):
                     {
                         "kitem": dump_model(
                             hit.kitem,
-                            exclude_extra=Session.dsms.config.hide_properties,
+                            exclude_extra=active_dsms().config.hide_properties,
                         ),
                         "fuzzy": hit.fuzzy,
                     }
@@ -141,7 +141,7 @@ class KItemListModel(BaseModel):
                 "kitems": [
                     dump_model(
                         kitem,
-                        exclude_extra=Session.dsms.config.hide_properties,
+                        exclude_extra=active_dsms().config.hide_properties,
                     )
                     for kitem in self.kitems
                 ],

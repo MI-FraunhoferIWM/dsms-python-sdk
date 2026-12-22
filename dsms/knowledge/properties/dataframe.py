@@ -5,9 +5,9 @@ from typing import TYPE_CHECKING
 from uuid import UUID
 
 import pandas as pd
-from pydantic import BaseModel, Field
+from pydantic import Field
 
-from dsms.core.session import Session
+from dsms.core.session import ClientBoundModel, _activated
 from dsms.knowledge.utils import _get_dataframe_column, _is_number, print_model
 
 from dsms.knowledge.semantics.units import (  # isort:skip
@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from typing import Any, Dict, List, Optional
 
 
-class Column(BaseModel):
+class Column(ClientBoundModel):
     """
     Column of an DataFrame data frame.
 
@@ -55,7 +55,7 @@ class Column(BaseModel):
         Returns:
             List[Any]: List of data for the column.
         """
-        return _get_dataframe_column(Session.dsms, self.id, self.column_id)
+        return _get_dataframe_column(self.dsms, self.id, self.column_id)
 
     def get_unit(self) -> "Dict[str, Any]":
         """
@@ -64,12 +64,13 @@ class Column(BaseModel):
         Returns:
             Dict[str, Any]: Dictionary containing unit information.
         """
-        return get_property_unit(
-            self.id,
-            self.name,
-            is_dataframe_column=True,
-            autocomplete_symbol=Session.dsms.config.autocomplete_units,
-        )
+        with _activated(self.dsms):
+            return get_property_unit(
+                self.id,
+                self.name,
+                is_dataframe_column=True,
+                autocomplete_symbol=self.dsms.config.autocomplete_units,
+            )
 
     def convert_to(
         self,
@@ -93,9 +94,10 @@ class Column(BaseModel):
             input_str = unit.get("iri")
         else:
             input_str = unit.get("symbol")
-        factor = get_conversion_factor(
-            input_str, unit_symbol_or_iri, decimals=decimals
-        )
+        with _activated(self.dsms):
+            factor = get_conversion_factor(
+                input_str, unit_symbol_or_iri, decimals=decimals
+            )
         data = self.get()
         return [
             number * factor if _is_number(number) else number

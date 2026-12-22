@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, model_serializer
 
-from dsms.core.session import Session
+from dsms.core.session import ClientBoundModel
 from dsms.knowledge.utils import _perform_request, print_model
 
 
@@ -61,7 +61,7 @@ class JobStatus(BaseModel):
         return str(self)
 
 
-class App(BaseModel):
+class App(ClientBoundModel):
     """App of a KItem."""
 
     id: Optional[UUID] = Field(None, description="ID of the KItem")
@@ -125,12 +125,10 @@ class App(BaseModel):
         """
         kwargs["kitem_id"] = str(self.id)
         if expose_sdk_config:
-            kwargs["access_token"] = (
-                Session.dsms.config.token.get_secret_value()
-            )
+            kwargs["access_token"] = self.dsms.config.token.get_secret_value()
 
         response = _perform_request(
-            Session.dsms,
+            self.dsms,
             f"api/knowledge/apps/argo/job/{self.executable}",
             "post",
             json=kwargs,
@@ -141,8 +139,8 @@ class App(BaseModel):
                 f"Submission was not successful: {response.text}"
             )
         submitted = response.json()
-        if wait and Session.dsms.config.auto_refresh:
-            item = Session.kitems.get(str(self.id))
+        if wait and self.dsms.config.auto_refresh:
+            item = self.session.kitems.get(str(self.id))
             if item:
                 item.refresh()
             else:
@@ -150,13 +148,15 @@ class App(BaseModel):
                     f"Could not refresh KItem with ID {self.id} automatically."
                 )
 
-        return Job(name=submitted.get("name"), executable=self.executable)
+        job = Job(name=submitted.get("name"), executable=self.executable)
+        job._bind(self.dsms)  # pylint: disable=protected-access
+        return job
 
     @property
     def inputs(self) -> Dict[str, Any]:
         """Inputs defined for the app from the webform builder"""
         route = f"api/knowledge/apps/argo/{self.executable}/inputs"
-        response = _perform_request(Session.dsms, route, "get")
+        response = _perform_request(self.dsms, route, "get")
         if not response.ok:
             raise RuntimeError(
                 f"Could not fetch app input schema: {response.text}"
@@ -172,7 +172,7 @@ class App(BaseModel):
         return str(self)
 
 
-class Job(BaseModel):
+class Job(ClientBoundModel):
     """Job running an app"""
 
     name: str = Field(..., description="Name of the job submitted")
@@ -187,7 +187,7 @@ class Job(BaseModel):
 
         route = f"api/knowledge/apps/argo/job/{self.name}/status"
 
-        response = _perform_request(Session.dsms, route, "get")
+        response = _perform_request(self.dsms, route, "get")
         if not response.ok:
             raise RuntimeError(f"Could not fetch job status: {response.text}")
         return JobStatus(**response.json())
@@ -197,7 +197,7 @@ class Job(BaseModel):
         """Get the atrifcats of a finished job"""
 
         route = f"api/knowledge/apps/argo/job/{self.name}/artifacts"
-        response = _perform_request(Session.dsms, route, "get")
+        response = _perform_request(self.dsms, route, "get")
         if not response.ok:
             raise RuntimeError(
                 f"Could not fetch job artifacts: {response.text}"
@@ -208,7 +208,7 @@ class Job(BaseModel):
     def logs(self) -> str:
         """Get the logs of a job"""
         route = f"api/knowledge/apps/argo/job/{self.name}/logs"
-        response = _perform_request(Session.dsms, route, "get")
+        response = _perform_request(self.dsms, route, "get")
         if not response.ok:
             raise RuntimeError(f"Could not fetch job logs: {response.text}")
         return response.text

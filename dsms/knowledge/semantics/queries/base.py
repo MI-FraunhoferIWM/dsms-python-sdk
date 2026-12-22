@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from rdflib.plugins.sparql.results.jsonresults import JSONResult
 
-from dsms.core.session import Session
+from dsms.core.session import active_dsms
 
 if TYPE_CHECKING:
     from typing import Any, Dict, Optional
@@ -19,7 +19,7 @@ class BaseSparqlQuery(ABC):
     def __init__(self, **kwargs: "Dict[str, Any]") -> None:
         self._kwargs = kwargs
         self._results: "Optional[Dict[str, Any]]" = None
-        self._dsms: "DSMS" = Session.dsms
+        self._dsms: "DSMS" = active_dsms()
 
         self.execute()
 

@@ -2,19 +2,15 @@
 
 import logging
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from dsms.core.logging import handler
-from dsms.core.session import Session
+from dsms.core.session import ClientBoundModel
 from dsms.knowledge.utils import _refresh_ktype, print_ktype, print_model
 from dsms.knowledge.webform import BaseWebformModel
-
-if TYPE_CHECKING:
-    from dsms import DSMS
-
 
 logger = logging.getLogger(__name__)
 logger.addHandler(handler)
@@ -59,7 +55,7 @@ class ProcessSchemaSpec(BaseWebformModel):
         return str(value)
 
 
-class ProcessSchema(BaseModel):
+class ProcessSchema(ClientBoundModel):
     """Process Schema of the KType"""
 
     id: Optional[Union[str, UUID]] = Field(
@@ -78,7 +74,7 @@ class ProcessSchema(BaseModel):
 
     def refresh(self) -> None:
         """Refresh the process schema"""
-        new = self.session.dsms.process_schemas.get(self.id)
+        new = self.dsms.process_schemas.get(self.id)
         if not new:
             return
         for key, value in new.model_dump().items():
@@ -89,16 +85,6 @@ class ProcessSchema(BaseModel):
                 value,
             )
             setattr(self, key, value)
-
-    @property
-    def dsms(self) -> "DSMS":
-        """DSMS session getter"""
-        return self.session.dsms
-
-    @property
-    def session(self) -> "Session":
-        """Getter for Session"""
-        return Session
 
     def __hash__(self) -> int:
         return hash(str(self))
@@ -117,7 +103,7 @@ class ProcessSchema(BaseModel):
         return str(value)
 
 
-class KType(BaseModel):
+class KType(ClientBoundModel):
     """Knowledge type of the knowledge item."""
 
     id: Union[UUID, str] = Field(
@@ -194,16 +180,6 @@ class KType(BaseModel):
     def refresh(self) -> None:
         """Refresh the KType"""
         _refresh_ktype(self)
-
-    @property
-    def dsms(self) -> "DSMS":
-        """DSMS session getter"""
-        return self.session.dsms
-
-    @property
-    def session(self) -> "Session":
-        """Getter for Session"""
-        return Session
 
 
 # ---------------------------------------------------------------------------
